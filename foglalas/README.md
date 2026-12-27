@@ -31,8 +31,8 @@ Levél megy: foglaláskor, lemondáskor (a vendégnek és a `notify` címre), ha
 - A sikertelen levél 10 perc múlva újra sorra kerül (legfeljebb 6 próba), amikor valaki foglal, lemond vagy az oktatói oldalt nézi. Az oktatói oldal kiírja, mi nem ment ki és miért.
 - Elküldés után a levél sora törlődik az adatbázisból.
 - Beállítás: a `config.php` `mail` része. Amíg a `user` vagy a `password` üres, nem készül levél. A küldő cím cseréjéhez csak ezt a részt kell átírni (`user`, `password`, `host`).
-- Gmailről a Gmail saját kiszolgálóján kell küldeni (`smtp.gmail.com`), kétlépcsős azonosítás és alkalmazásjelszó kell hozzá. **Nem ellenőrzött, hogy a Rackhost tárhelyről elérhető-e**: az oktatói oldalon a Beállítások, Próbalevél küldése gomb megmutatja.
-- Rackhostos postafiókkal: `smtp.rackhost.hu`, 465, és a domainnél be kell kapcsolni a DKIM-et.
+- A küldő egy rackhostos postafiók: `smtp.rackhost.hu`, 465. A domainnél be kell kapcsolni a DKIM-et (Emailek, Részletek, Beállítások, Haladó), különben a Gmail visszautasíthatja a leveleket. A küldést az oktatói oldalon a Beállítások, Próbalevél küldése gomb ellenőrzi.
+- Gmailről csak a `smtp.gmail.com` címen, alkalmazásjelszóval lehet küldeni. Nem ellenőrzött, hogy a tárhelyről elérhető-e.
 - Egy email címmel naponta legfeljebb 20 foglalás küldhető az űrlapról.
 - A foglalásról az oldal gazdája továbbra is az EmailJS-en át kap értesítőt.
 

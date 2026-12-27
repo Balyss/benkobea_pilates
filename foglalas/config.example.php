@@ -12,9 +12,9 @@ return [
     // Levelek a vendégeknek. Amíg a user vagy a password üres, nem megy ki levél.
     'mail' => [
         'user'     => '', // a küldő postafiók teljes email címe
-        'password' => '', // Gmailnél nem a rendes jelszó, hanem egy 16 betűs alkalmazásjelszó
-        // Gmail: smtp.gmail.com. Rackhostos postafiók: smtp.rackhost.hu. A port mindkettőnél 465.
-        'host'     => 'smtp.gmail.com',
+        'password' => '', // a postafiók jelszava (Gmailnél 16 betűs alkalmazásjelszó)
+        // Rackhostos postafiók: smtp.rackhost.hu. Gmail: smtp.gmail.com. A port mindkettőnél 465.
+        'host'     => 'smtp.rackhost.hu',
         'port'     => 465,
         'reply_to' => '', // ide mennek a vendégek válaszai; üresen: a küldő címre
         'notify'   => '', // ide szól, ha egy vendég lemond; üresen: a küldő címre

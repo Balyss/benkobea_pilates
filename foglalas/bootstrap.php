@@ -36,7 +36,7 @@ function mailConfig(): ?array
         $m['password'] = preg_replace('/\s/', '', $m['password']);
     }
     return array_filter($m, fn ($v) => $v !== '')
-        + ['host' => 'smtp.gmail.com', 'port' => 465, 'reply_to' => $m['user'], 'notify' => $m['user'], 'site' => 'https://enidombeaval.hu'];
+        + ['host' => 'smtp.rackhost.hu', 'port' => 465, 'reply_to' => $m['user'], 'notify' => $m['user'], 'site' => 'https://enidombeaval.hu'];
 }
 
 /** Várólistára teszi az eseményhez tartozó levelet; a küldés a sendQueuedMail dolga. */
