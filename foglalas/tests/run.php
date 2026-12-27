@@ -5,6 +5,8 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 require __DIR__ . '/../src/Studio.php';
+require __DIR__ . '/../src/Letters.php';
+require __DIR__ . '/../src/Outbox.php';
 
 $db = new PDO(getenv('TEST_DSN') ?: exit("TEST_DSN hiányzik\n"), getenv('TEST_USER') ?: null, getenv('TEST_PASSWORD') ?: null);
 $clockNow = new DateTimeImmutable('now');
@@ -151,6 +153,67 @@ $s->saveRule((int) $rule['id'], 0, 4, '18:15', 60, 12, 2500, false);
 check('szüneteltetve csak a foglalt óra marad', 1, count(array_filter($slots(), fn ($r) => $r['status'] === 'open')));
 check('azonos nevű bérletfajta', 'duplicate', code(fn () => $s->savePassType(0, '1 alkalmas', 1, 2500, null, true)));
 check('0 alkalmas bérletfajta', 'bad_value', code(fn () => $s->savePassType(0, 'Üres', 0, 2500, null, true)));
+
+// Levelek: valódi várólistával, küldés helyett gyűjtéssel
+$db->exec('DELETE FROM emails');
+$outbox = new Outbox($db);
+$letters = new Letters('https://pelda.hu/proba');
+$m = new Studio($db, 24, 3, function () use (&$clockNow) { return $clockNow; }, fn ($event, $d) => $outbox->add($letters->forEvent($event, $d)));
+$mails = [];
+$collect = function (array $x) use (&$mails) { $mails[] = $x; };
+$take = function () use (&$mails, $outbox, $collect) { $mails = []; $outbox->flush($collect); return $mails; };
+$has = fn (array $mail, string ...$parts) => array_values(array_filter($parts, fn ($p) => !str_contains($mail['text'], $p)));
+
+$ms = $m->addSession(2, $local('+7 days 18:00'), 60, 4, 2500)['id'];
+$k = key16();
+$mb = $m->book($ms, $k, 'Kovács Anna', 'anna@example.com', 2);
+$m->book($ms, $k, 'Kovács Anna', 'anna@example.com', 2);
+$got = $take();
+check('dupla küldésből egy visszaigazolás', 1, count($got));
+check('visszaigazolás tartalma', [], $has($got[0], 'Kedves Kovács Anna!', ' 18:00 (60 perc)', 'Pilates Nyírpazony', 'Vasvári Pál u. 32.', '2 fő', '5 000 Ft, a helyszínen', "https://pelda.hu/proba/lemondas/?k={$mb['cancel_token']}"));
+check('elküldés után üres a várólista', 0, (int) $scalar('SELECT COUNT(*) FROM emails'));
+check('sikertelen foglalásról nincs levél', ['full', 0], [code(fn () => $m->book($ms, key16(), 'B', 'b@example.com', 3)), count($take())]);
+$m->book($ms, key16(), 'Nyerj most: evil.com', 'x@example.com', 1);
+check('névnek nem látszó szöveg nem kerül a levélbe', [false, true], [str_contains(($got = $take())[0]['html'], 'evil'), str_starts_with($got[0]['text'], 'Szia!')]);
+$m->updateSession($ms, $local('+7 days 18:00'), 60, 5, 3000);
+check('ha csak az ár változik, nincs levél', 0, count($take()));
+$m->updateSession($ms, $local('+7 days 19:30'), 60, 5, 3000);
+$got = $take();
+check('áthelyezés: minden vendég kap levelet a régi és az új idővel', [2, []], [count($got), $has($got[0], 'Eddigi időpont: ', ' 18:00', 'Új időpont: ', ' 19:30')]);
+$info = $m->bookingInfo($mb['cancel_token']);
+check('lemondó oldal: időben van', [false, false], [$info['late'], $info['started']]);
+$m->cancel($mb['cancel_token'], false);
+$m->cancel($mb['cancel_token'], false);
+check('vendég lemondása: egy levél', ['Lemondtad'], array_map(fn ($x) => strtok($x['subject'], ' '), $take()));
+$m->cancelSession($ms);
+check('elmaradt óra: csak az érvényes foglalás kap levelet', ['x@example.com'], array_column($take(), 'to'));
+
+$mp = $m->orderPass(3, 'Dóra', 'dora@example.com');
+check('fizetetlen bérletről nincs levél', 0, count($take()));
+$m->markPassPaid((int) $mp['id']);
+$m->markPassPaid((int) $mp['id']);
+$got = $take();
+check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve', 'nem jár le', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
+$lateId = $m->addSession(2, $local('+10 hours'), 60, 4, 2500)['id'];
+$lb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1, null, $mp['token']);
+check('24 órán belüli foglalás levele', [], $has($take()[0], 'még 9 alkalom maradt', 'kevesebb mint 24 óra'));
+check('későn: előbb rákérdez, és nem mond le', ['late', 'confirmed'], [code(fn () => $m->cancel($lb['cancel_token'], false)), $m->bookingInfo($lb['cancel_token'])['status']]);
+$m->cancel($lb['cancel_token'], true);
+check('késői lemondás levele', [], $has($take()[0], 'nem jár vissza', 'Még 9 alkalmad van'));
+$ib = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1, null, $mp['token']);
+$m->cancelByInstructor((int) $ib['id'], true);
+check('oktatói törlés levele', [], $has($take()[1], 'töröltük', 'visszakerült 1 alkalom, így most 9'));
+check('ismeretlen lemondó kód', 'no_booking', code(fn () => $m->bookingInfo('nincs')));
+
+$fail = fn () => throw new RuntimeException('SMTP hiba');
+$fb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1);
+$outbox->flush($fail);
+check('küldési hiba: a foglalás megvan, a levél várakozik', ['confirmed', 1, 0], [$fb['status'], count($outbox->failed()), count($take())]);
+$outbox->retry();
+check('újraküldés', [1, 0], [count($take()), count($outbox->failed())]);
+$db->exec('RENAME TABLE emails TO emails_x');
+check('hiányzó emails tábla mellett is lehet foglalni', 'ok', code(fn () => $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1)));
+$db->exec('RENAME TABLE emails_x TO emails');
 
 // Versenyhelyzet: külön PHP folyamatok egyszerre
 check('30 egyidejű foglalás 5 helyre', ['full' => 25, 'ok' => 5], race(30, [session('+4 days', 5)]));

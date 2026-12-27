@@ -13,12 +13,17 @@ final class Studio
 {
     private DateTimeZone $tz;
 
-    /** @param ?Closure():DateTimeImmutable $clock teszteléshez */
+    /**
+     * @param ?Closure():DateTimeImmutable $clock teszteléshez
+     * @param ?Closure(string, array): void $notify értesítés egy eseményről (esemény neve, adatok).
+     *        A tranzakción belül fut, így visszagörgetett műveletről nem marad levél.
+     */
     public function __construct(
         private PDO $db,
         private int $cancelHours = 24,
         private int $maxSeats = 3,
         private ?Closure $clock = null,
+        private ?Closure $notify = null,
     ) {
         $this->tz = new DateTimeZone('Europe/Budapest');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -135,17 +140,19 @@ final class Studio
             if ($passId) {
                 $this->ledger($passId, $id, -$seats, 'booking');
             }
+            $this->tellBooking('booked', $id);
             return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$id]);
         });
     }
 
     /**
      * Lemondás. Határidőn belül visszajár az alkalom (vagy a pénz: refund_due);
-     * később a hely felszabadul, de az alkalom felhasználtnak számít.
+     * később a hely felszabadul, de az alkalom felhasználtnak számít. $acceptLate = false:
+     * határidő után nem mond le, hanem 'late' hibát ad, hogy a vendég előbb megerősíthesse.
      */
-    public function cancel(string $cancelToken): array
+    public function cancel(string $cancelToken, bool $acceptLate = true): array
     {
-        return $this->tx(function () use ($cancelToken) {
+        return $this->tx(function () use ($cancelToken, $acceptLate) {
             $session = $this->one(
                 'SELECT * FROM class_sessions WHERE id = (SELECT session_id FROM bookings WHERE cancel_token = ?) FOR UPDATE',
                 [$cancelToken]
@@ -161,8 +168,13 @@ final class Studio
             if ($session['starts_at'] <= $this->sql($now)) {
                 throw new RuleViolation('closed');
             }
-            $deadline = (new DateTimeImmutable($session['starts_at'], $this->tz))->modify("-{$this->cancelHours} hours");
-            return $this->release($b, $now <= $deadline);
+            $inTime = $now <= $this->deadline($session['starts_at']);
+            if (!$inTime && !$acceptLate) {
+                throw new RuleViolation('late');
+            }
+            $b = $this->release($b, $inTime);
+            $this->tellBooking('cancelled_by_guest', (int) $b['id'], ['refunded' => $inTime]);
+            return $b;
         });
     }
 
@@ -178,7 +190,12 @@ final class Studio
             if (!$b) {
                 throw new RuleViolation('no_booking');
             }
-            return $b['status'] === 'cancelled' ? $b : $this->release($b, $refund);
+            if ($b['status'] === 'cancelled') {
+                return $b;
+            }
+            $b = $this->release($b, $refund);
+            $this->tellBooking('cancelled_by_instructor', $bookingId, ['refunded' => $refund]);
+            return $b;
         });
     }
 
@@ -192,7 +209,11 @@ final class Studio
                 "SELECT * FROM bookings WHERE session_id = ? AND status = 'confirmed' ORDER BY pass_id, id FOR UPDATE",
                 [$sessionId]
             )->fetchAll();
-            return array_map(fn (array $b) => $this->release($b, true), $bookings);
+            $released = array_map(fn (array $b) => $this->release($b, true), $bookings);
+            foreach ($released as $b) {
+                $this->tellBooking('session_cancelled', (int) $b['id'], ['refunded' => true]);
+            }
+            return $released;
         });
     }
 
@@ -237,6 +258,11 @@ final class Studio
             );
             if ($moved) {
                 $this->placeholder($s, $s['starts_at']);
+                foreach ($this->run(
+                    "SELECT id FROM bookings WHERE session_id = ? AND status = 'confirmed' ORDER BY id FOR UPDATE", [$sessionId]
+                )->fetchAll() as $b) {
+                    $this->tellBooking('session_moved', (int) $b['id'], ['old_starts_at' => $s['starts_at']]);
+                }
             }
             return ['id' => $sessionId, 'moved' => $moved, 'taken' => $taken];
         });
@@ -326,6 +352,72 @@ final class Studio
             $this->run('UPDATE passes SET valid_until = ? WHERE id = ?', [$validUntil, $passId]);
             return ['delta' => $delta];
         });
+    }
+
+    /** Hány foglalás készült ezzel az email címmel az elmúlt napban. */
+    public function recentBookings(string $email): int
+    {
+        return (int) $this->run(
+            'SELECT COUNT(*) FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE c.email = ? AND b.created_at > ?',
+            [strtolower(trim($email)), $this->sql($this->now()->modify('-1 day'))]
+        )->fetchColumn();
+    }
+
+    /** Egy foglalás minden adata a lemondó oldalhoz és a levelekhez. */
+    public function bookingInfo(string $cancelToken): array
+    {
+        $b = $this->one('SELECT id FROM bookings WHERE cancel_token = ?', [$cancelToken]);
+        return $b ? $this->bookingDetails((int) $b['id']) : throw new RuleViolation('no_booking');
+    }
+
+    private function bookingDetails(int $id): array
+    {
+        $b = $this->one(
+            'SELECT b.*, c.email, s.starts_at, s.duration_min, l.name AS location, l.address,
+                    (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = b.pass_id) AS pass_balance
+             FROM bookings b
+             JOIN customers c ON c.id = b.customer_id
+             JOIN class_sessions s ON s.id = b.session_id
+             JOIN locations l ON l.id = s.location_id
+             WHERE b.id = ?',
+            [$id]
+        );
+        $deadline = $this->deadline($b['starts_at']);
+        return $b + [
+            'started' => $b['starts_at'] <= $this->sql($this->now()),
+            'late' => $this->now() > $deadline,
+            'deadline' => $this->sql($deadline),
+            'cancel_hours' => $this->cancelHours,
+        ];
+    }
+
+    private function deadline(string $startsAt): DateTimeImmutable
+    {
+        return (new DateTimeImmutable($startsAt, $this->tz))->modify("-{$this->cancelHours} hours");
+    }
+
+    /** A tranzakció végén hívandó, mert sima olvasást végez. Már elkezdődött óráról nem szól. */
+    private function tellBooking(string $event, int $id, array $extra = []): void
+    {
+        if ($this->notify) {
+            $b = $this->bookingDetails($id);
+            if (!$b['started']) {
+                $this->tell($event, $b + $extra);
+            }
+        }
+    }
+
+    /** Az értesítés hibája nem érintheti a foglalást, csak a naplóba kerül. */
+    private function tell(string $event, array $data): void
+    {
+        try {
+            $this->notify && ($this->notify)($event, $data);
+        } catch (Throwable $e) {
+            if ($this->retryable($e)) {
+                throw $e;
+            }
+            error_log((string) $e);
+        }
     }
 
     /** Hely felszabadítása; $refund esetén az alkalom vagy a pénz visszajár. */
@@ -449,6 +541,7 @@ final class Studio
                 $this->run("UPDATE passes SET status = 'active', valid_until = ? WHERE id = ?", [$until, $passId]);
                 $this->ledger($passId, null, (int) $p['credits'], 'purchase');
                 $this->payment(null, $passId, (int) $p['price_huf'], $source, $providerRef);
+                $this->tell('pass_paid', $this->passInfo($p['token']));
             }
             return $this->passInfo($p['token']);
         });
@@ -477,7 +570,7 @@ final class Studio
     public function passInfo(string $token): array
     {
         $p = $this->one(
-            'SELECT p.id, p.token, p.status, p.valid_until, p.credits, c.name, c.email,
+            'SELECT p.id, p.token, p.status, p.valid_until, p.credits, p.price_huf, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance
              FROM passes p JOIN customers c ON c.id = p.customer_id WHERE p.token = ?',
             [$token]
@@ -607,16 +700,20 @@ final class Studio
                 if ($this->db->inTransaction()) {
                     $this->db->rollBack();
                 }
-                $code = $e instanceof PDOException ? ($e->errorInfo[1] ?? 0) : 0;
-                if ($code === 1062) {
+                if ($e instanceof PDOException && ($e->errorInfo[1] ?? 0) === 1062) {
                     throw new RuleViolation('duplicate');
                 }
-                if ($try >= 5 || !in_array($code, [1213, 1205, 1020], true)) {
+                if ($try >= 5 || !$this->retryable($e)) {
                     throw $e;
                 }
                 usleep(random_int(10_000, 50_000) * $try);
             }
         }
+    }
+
+    private function retryable(Throwable $e): bool
+    {
+        return $e instanceof PDOException && in_array($e->errorInfo[1] ?? 0, [1213, 1205, 1020], true);
     }
 
     private function run(string $sql, array $params = []): PDOStatement

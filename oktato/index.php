@@ -22,6 +22,7 @@ const ERRORS = [
     'bad_time'     => 'Az időpontnak a jövőben kell lennie.',
     'bad_seats'    => 'Egyszerre ennyi fő nem vehető fel.',
     'capacity_low' => 'Ennél már többen foglaltak erre az órára.',
+    'mail_off'     => 'A levélküldés még nincs beállítva a config.php fájlban.',
     'closed'       => 'Ez az óra már elkezdődött vagy elmarad.',
     'duplicate'    => 'Ilyen már van (azonos név vagy azonos időpont).',
     'full'         => 'Nincs ennyi szabad hely.',
@@ -38,13 +39,15 @@ function perform(string $action, int $id): string
     $num = fn (string $k) => preg_match('/^\d{1,9}$/', $text($k)) ? (int) $text($k) : throw new RuleViolation('bad_value');
     $terms = fn () => [$num('duration'), $num('capacity'), $num('price')];
 
+    $mail = mailConfig() !== null;
+
     switch ($action) {
         case 'booking_paid':
             $s->markBookingPaid($id);
             return 'Fizetettnek jelölve.';
         case 'booking_cancel':
             $s->cancelByInstructor($id, isset($_POST['refund']));
-            return 'Foglalás törölve, a hely felszabadult.';
+            return 'Foglalás törölve, a hely felszabadult.' . ($mail ? ' A vendég emailt kap róla.' : '');
         case 'booking_add':
             [$name, $email, $token] = [$text('name'), $text('email'), null];
             if ($text('pass') !== '') {
@@ -54,13 +57,13 @@ function perform(string $action, int $id): string
                 $email = $email ?: $pass['email'];
             }
             $s->book($id, $text('request_key'), $name, $email, $num('seats'), $text('phone') ?: null, $token);
-            return 'Vendég felvéve.';
+            return 'Vendég felvéve.' . ($mail ? ' Emailben kap visszaigazolást.' : '');
         case 'session_cancel':
             $n = count($s->cancelSession($id));
-            return 'Az óra elmarad.' . ($n ? " $n foglalás törölve, minden visszajár. Értesítsd a vendégeket!" : '');
+            return 'Az óra elmarad.' . ($n ? " $n foglalás törölve, minden visszajár. " . ($mail ? 'A vendégek emailt kapnak róla.' : 'Értesítsd a vendégeket!') : '');
         case 'session_save':
             $r = $s->updateSession($id, $text('starts_at'), ...$terms());
-            return 'Óra módosítva.' . ($r['moved'] && $r['taken'] ? ' Az időpont változott, értesítsd a vendégeket!' : '');
+            return 'Óra módosítva.' . ($r['moved'] && $r['taken'] ? ' Az időpont változott, ' . ($mail ? 'a vendégek emailt kapnak róla.' : 'értesítsd a vendégeket!') : '');
         case 'session_add':
             $s->addSession($num('location'), $text('starts_at'), ...$terms());
             return 'Új óra felvéve.';
@@ -80,10 +83,25 @@ function perform(string $action, int $id): string
             return 'Bérlet felvéve. Fizetés után jelöld fizetettnek.';
         case 'pass_paid':
             $s->markPassPaid($id);
-            return 'A bérlet fizetve, használható.';
+            return 'A bérlet fizetve, használható.' . ($mail ? ' A vendég emailben megkapja a foglalási linkjét.' : '');
         case 'pass_adjust':
             $s->adjustPass($id, $num('balance'), $text('valid_until') ?: null);
             return 'Bérlet módosítva.';
+        case 'mail_test':
+            $c = mailConfig() ?? throw new RuleViolation('mail_off');
+            try {
+                smtpSender()(['to' => $c['user'], 'subject' => 'Próbalevél a foglalási rendszerből',
+                    'text' => 'Ha ezt olvasod, a levélküldés működik.', 'html' => '<p>Ha ezt olvasod, a levélküldés működik.</p>']);
+            } catch (Throwable $e) {
+                return 'A próbalevél nem ment el. A hiba: ' . $e->getMessage();
+            }
+            return 'A próbalevél elment ide: ' . $c['user'];
+        case 'mail_retry':
+            (new Outbox(db()))->retry();
+            return 'Újra megpróbálom elküldeni a leveleket. Frissítsd az oldalt fél perc múlva!';
+        case 'mail_drop':
+            (new Outbox(db()))->drop($id);
+            return 'A levél törölve, nem küldöm el.';
     }
     throw new RuleViolation('bad_value');
 }
@@ -117,10 +135,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $open = (int) ($_POST['open'] ?? 0);
     header("Location: ./?lap=$tab" . ($open ? "&nyitva=$open#ora-$open" : ''), true, 303);
+    sendQueuedMail();
     exit;
 }
 
 $message = $_SESSION['message'] ?? '';
 unset($_SESSION['message']);
 $open = (int) ($_GET['nyitva'] ?? 0);
+$failedMail = [];
+if ($loggedIn && mailConfig()) {
+    try {
+        $failedMail = (new Outbox(db()))->failed();
+    } catch (PDOException) {
+        $message .= ' Hiányzik az emails tábla, ezért nem megy ki levél. Importáld a foglalas/sql/2-emailek.sql fájlt!';
+    }
+}
 require __DIR__ . '/../foglalas/views/oktato.php';
+if ($loggedIn) {
+    sendQueuedMail();
+}

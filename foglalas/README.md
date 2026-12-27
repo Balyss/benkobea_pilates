@@ -7,6 +7,8 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - `sql/schema.sql`: táblák. `sql/seed.example.sql`: kezdőadatok a mostani oldalról.
 - `src/Studio.php`: az összes szabály (órarend, foglalás, lemondás, bérlet, fizetettnek jelölés).
 - `../api/orarend.php`, `../api/foglalas.php`: ezeket hívja a `script.js`.
+- `src/Letters.php`: a vendégeknek szóló levelek szövege (**tervezet**). `src/Outbox.php`: várólista (`emails` tábla). `lib/PHPMailer`: levélküldő könyvtár, 7.5.0 (LGPL 2.1).
+- `../lemondas/`: a visszaigazoló levél lemondó linkje ide visz.
 - `../oktato/`: jelszavas oktatói oldal telefonra: ki foglalt, vendég felvétele és törlése, órák, heti órarend, helyszínek, bérletek módosítása. Nézete: `views/oktato.php`.
 
 ## Szabályok (munkafeltevések)
@@ -20,6 +22,19 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
 - Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
 - A `berlet.html` ára és szövege nem az adatbázisból jön, külön kell átírni.
+
+## Levelek
+
+Levél megy: foglaláskor, lemondáskor (a vendégnek és a `notify` címre), ha az oktató foglalást töröl, órát áthelyez vagy elmaradtnak jelöl, és ha egy bérlet fizetett lesz. Az óra árának vagy férőhelyének változásáról nem.
+
+- A levél a foglalással egy tranzakcióban kerül a várólistára, és csak utána megy ki. Küldési hiba a foglalást nem érinti.
+- A sikertelen levél 10 perc múlva újra sorra kerül (legfeljebb 6 próba), amikor valaki foglal, lemond vagy az oktatói oldalt nézi. Az oktatói oldal kiírja, mi nem ment ki és miért.
+- Elküldés után a levél sora törlődik az adatbázisból.
+- Beállítás: a `config.php` `mail` része. Amíg a `user` vagy a `password` üres, nem készül levél. A küldő cím cseréjéhez csak ezt a részt kell átírni (`user`, `password`, `host`).
+- Gmailről a Gmail saját kiszolgálóján kell küldeni (`smtp.gmail.com`), kétlépcsős azonosítás és alkalmazásjelszó kell hozzá. **Nem ellenőrzött, hogy a Rackhost tárhelyről elérhető-e**: az oktatói oldalon a Beállítások, Próbalevél küldése gomb megmutatja.
+- Rackhostos postafiókkal: `smtp.rackhost.hu`, 465, és a domainnél be kell kapcsolni a DKIM-et.
+- Egy email címmel naponta legfeljebb 20 foglalás küldhető az űrlapról.
+- A foglalásról az oldal gazdája továbbra is az EmailJS-en át kap értesítőt.
 
 ## Adatbázis: MySQL vagy Supabase
 
@@ -39,7 +54,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 1. PHP 8.0 vagy újabb a Rackhoston.
 2. GitHubon a `foglalas-alapok` ág letöltése ZIP-ben, kicsomagolás.
-3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`. Mindkettőt egyszer.
+3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `foglalas/sql/2-emailek.sql`.
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
@@ -49,7 +64,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 ### Élesítés
 
 1. Az `adatkezeles.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
-2. Az oktató ellenőrzi az órarendet az oktatói oldalon.
+2. Az oktató ellenőrzi az órarendet az oktatói oldalon, és jóváhagyja a levelek szövegét. A `mail` részben a végleges küldő cím szerepel.
 3. phpMyAdmin, Exportálás: biztonsági mentés.
 4. phpMyAdmin, Importálás: `sql/probaadatok-torlese.sql`. **Csak élesítés előtt, mert minden foglalást és bérletet töröl.** Az órarend, a helyszínek és a bérletfajták megmaradnak.
 5. Az éles `index.html` mellett új `foglalas` mappa, bele a kitöltött `config.php`.
@@ -63,5 +78,5 @@ Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin
 
 ## Teszt
 
-Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` betöltése, majd
+Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` betöltése, majd
 `TEST_DSN='mysql:host=...;dbname=...;charset=utf8mb4' TEST_USER=... TEST_PASSWORD=... php foglalas/tests/run.php`

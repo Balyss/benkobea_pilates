@@ -25,6 +25,7 @@ const BOOKING_ERRORS = {
   bad_contact:  "Kérlek ellenőrizd a neved és az email címed!",
   pass_invalid: "Ez a bérlet nem érvényes. Kérlek egyeztess Beával!",
   pass_expired: "A bérleted az óra napján már nem érvényes.",
+  too_many:     "Ezzel az email címmel ma már sok foglalás érkezett. Kérlek írj vagy hívd fel Beát!",
   pass_empty:   "Nincs elég alkalom a bérleteden.",
 };
 
@@ -244,6 +245,7 @@ async function submitBooking() {
     to_email:        "balazsibalint2020@gmail.com",
   };
 
+  let result;
   try {
     const res = await fetch("api/foglalas.php", {
       method: "POST",
@@ -256,7 +258,7 @@ async function submitBooking() {
         passToken: usePass ? PASS_TOKEN : null,
       }),
     });
-    const result = await res.json();
+    result = await res.json();
     if (!res.ok) {
       btn.disabled = false;
       btn.textContent = "Foglalás küldése →";
@@ -272,6 +274,10 @@ async function submitBooking() {
   }
 
   // A foglalás már mentve van; innen az értesítő hibája nem érinti.
+  if (result.email) {
+    document.getElementById("successBox").textContent =
+      "✓ Köszönjük, a helyed le van foglalva! A visszaigazolást emailben küldjük. Ha pár percen belül nem látod, nézd meg a levélszemét mappát is.";
+  }
   document.getElementById("successBox").style.display = "block";
   btn.textContent = "Elküldve ✓";
   try {

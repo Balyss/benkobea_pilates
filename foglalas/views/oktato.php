@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/** @var bool $loggedIn @var string $tab @var string $message @var int $open */
+/** @var bool $loggedIn @var string $tab @var string $message @var int $open @var array $failedMail */
 
 const DAYS = [1 => 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
 const MONTHS = [1 => 'jan.', 'febr.', 'márc.', 'ápr.', 'máj.', 'jún.', 'júl.', 'aug.', 'szept.', 'okt.', 'nov.', 'dec.'];
@@ -92,7 +92,7 @@ function sessionCard(array $s, array $passes, bool $open): void
         <details><summary>Óra módosítása</summary><?= form('session_save', $id, $id) ?>
           <?= field('Időpont', 'starts_at', str_replace(' ', 'T', substr($s['starts_at'], 0, 16)), 'datetime-local') ?>
           <?= termFields($s) ?><button>Mentés</button></form>
-          <?= form('session_cancel', $id, $id, 'Biztosan elmarad ez az óra? Minden foglalása törlődik.') ?><button class="danger">Ez az óra elmarad</button></form></details>
+          <?= form('session_cancel', $id, $id, 'Biztosan elmarad ez az óra? Minden foglalása törlődik, és a vendégek értesítést kapnak.') ?><button class="danger">Ez az óra elmarad</button></form></details>
       <?php endif ?>
     </details>
     <?php
@@ -140,6 +140,14 @@ function sessionCard(array $s, array $passes, bool $open): void
   <?= form('login') ?><?= field('Jelszó', 'password', '', 'password', 'required autocomplete="current-password"') ?><button>Belépés</button></form>
 <?php else: $s = studio(); ?>
   <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
+
+  <?php if ($failedMail): ?>
+    <details class="card"><summary><strong><?= count($failedMail) ?> levél nem ment ki</strong></summary>
+      <p>A foglalások rendben vannak, csak az értesítő levelek akadtak el.</p>
+      <?php foreach ($failedMail as $m): ?><div class="guest"><strong><?= h($m['recipient']) ?></strong><small><?= h($m['subject']) ?></small><small>Hiba: <?= h($m['last_error']) ?></small>
+        <?= form('mail_drop', (int) $m['id'], 0, 'Biztosan törlöd ezt a levelet? A vendég nem kapja meg.') ?><button class="danger">Levél törlése</button></form></div><?php endforeach ?>
+      <?= form('mail_retry') ?><button>Küldés újra</button></form></details>
+  <?php endif ?>
 
   <?php if ($tab === 'orak'):
     $passes = [];
@@ -208,6 +216,7 @@ function sessionCard(array $s, array $passes, bool $open): void
       <details class="card"><summary><?= $l ? '<strong>' . h($l['name']) . '</strong>' : 'Új helyszín' ?></summary><?= form('location_save', (int) ($l['id'] ?? 0)) ?>
         <?= field('Név', 'name', $l['name'] ?? '', 'text', 'required maxlength="100"') ?><?= field('Cím', 'address', $l['address'] ?? '', 'text', 'required maxlength="200"') ?><button>Mentés</button></form></details>
     <?php endforeach ?>
+    <h2>Levélküldés</h2><?= form('mail_test') ?><button>Próbalevél küldése</button></form>
     <h2>Kilépés</h2><?= form('logout') ?><button>Kilépés</button></form>
   <?php endif ?>
 <?php endif ?>

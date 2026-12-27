@@ -14,6 +14,11 @@ jsonEndpoint(function () {
     $text = fn (string $k, int $max) => is_string($in[$k] ?? null) && trim($in[$k]) !== ''
         ? mb_substr(trim($in[$k]), 0, $max) : null;
 
+    // Az űrlapba bárki más címe is beírható: ne lehessen vele tömegesen levelet küldetni.
+    if (studio()->recentBookings($text('email', 190) ?? '') >= 20) {
+        throw new RuleViolation('too_many');
+    }
+
     $b = studio()->book(
         (int) ($in['sessionId'] ?? 0),
         $text('requestKey', 36) ?? '',
@@ -24,5 +29,6 @@ jsonEndpoint(function () {
         $text('passToken', 32),
         $text('note', 500),
     );
-    return ['id' => (int) $b['id'], 'method' => $b['method']];
+    return ['id' => (int) $b['id'], 'method' => $b['method'], 'email' => mailConfig() !== null];
 });
+sendQueuedMail();
