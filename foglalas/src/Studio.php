@@ -162,21 +162,253 @@ final class Studio
                 throw new RuleViolation('closed');
             }
             $deadline = (new DateTimeImmutable($session['starts_at'], $this->tz))->modify("-{$this->cancelHours} hours");
-            $payment = $b['payment_status'];
-            if ($now <= $deadline) {
-                if ($b['pass_id'] !== null) {
-                    $this->one('SELECT id FROM passes WHERE id = ? FOR UPDATE', [$b['pass_id']]);
-                    $this->ledger((int) $b['pass_id'], (int) $b['id'], (int) $b['seats'], 'cancel_refund');
-                } elseif ($payment === 'paid') {
-                    $payment = 'refund_due';
-                }
+            return $this->release($b, $now <= $deadline);
+        });
+    }
+
+    /** Lemondás az oktató részéről: ő dönti el, visszajár-e az alkalom vagy a pénz. */
+    public function cancelByInstructor(int $bookingId, bool $refund): array
+    {
+        return $this->tx(function () use ($bookingId, $refund) {
+            $this->one(
+                'SELECT id FROM class_sessions WHERE id = (SELECT session_id FROM bookings WHERE id = ?) FOR UPDATE',
+                [$bookingId]
+            );
+            $b = $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
+            if (!$b) {
+                throw new RuleViolation('no_booking');
+            }
+            return $b['status'] === 'cancelled' ? $b : $this->release($b, $refund);
+        });
+    }
+
+    /** Egy óra elmarad: minden foglalása lemondva, minden visszajár. */
+    public function cancelSession(int $sessionId): array
+    {
+        return $this->tx(function () use ($sessionId) {
+            $this->lockSession($sessionId);
+            $this->run("UPDATE class_sessions SET status = 'cancelled' WHERE id = ?", [$sessionId]);
+            $bookings = $this->run(
+                "SELECT * FROM bookings WHERE session_id = ? AND status = 'confirmed' ORDER BY pass_id, id FOR UPDATE",
+                [$sessionId]
+            )->fetchAll();
+            return array_map(fn (array $b) => $this->release($b, true), $bookings);
+        });
+    }
+
+    /** Egyedi óra a heti renden kívül, vagy egy elmaradt, foglalás nélküli óra visszaállítása. */
+    public function addSession(int $locationId, string $startsAt, int $duration, int $capacity, int $price): array
+    {
+        return $this->tx(function () use ($locationId, $startsAt, $duration, $capacity, $price) {
+            $start = $this->futureTime($startsAt);
+            $this->clearPlaceholder($locationId, $start);
+            $this->run(
+                'INSERT INTO class_sessions (location_id, starts_at, duration_min, capacity, price_huf) VALUES (?, ?, ?, ?, ?)',
+                [$locationId, $start, ...$this->terms($duration, $capacity, $price)]
+            );
+            return ['id' => (int) $this->db->lastInsertId()];
+        });
+    }
+
+    /** Egyetlen óra módosítása. A meglévő foglalások ára nem változik. */
+    public function updateSession(int $sessionId, string $startsAt, int $duration, int $capacity, int $price): array
+    {
+        return $this->tx(function () use ($sessionId, $startsAt, $duration, $capacity, $price) {
+            $s = $this->lockSession($sessionId);
+            if ($s['status'] !== 'open') {
+                throw new RuleViolation('closed');
+            }
+            $start = $this->futureTime($startsAt);
+            $terms = $this->terms($duration, $capacity, $price);
+            $taken = (int) $this->run(
+                "SELECT COALESCE(SUM(seats), 0) FROM bookings WHERE session_id = ? AND status = 'confirmed' FOR UPDATE",
+                [$sessionId]
+            )->fetchColumn();
+            if ($capacity < $taken) {
+                throw new RuleViolation('capacity_low');
+            }
+            $moved = $start !== $s['starts_at'];
+            if ($moved) {
+                $this->clearPlaceholder((int) $s['location_id'], $start);
             }
             $this->run(
-                "UPDATE bookings SET status = 'cancelled', cancelled_at = ?, payment_status = ? WHERE id = ?",
-                [$this->sql($now), $payment, $b['id']]
+                'UPDATE class_sessions SET starts_at = ?, duration_min = ?, capacity = ?, price_huf = ? WHERE id = ?',
+                [$start, ...$terms, $sessionId]
             );
-            return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$b['id']]);
+            if ($moved) {
+                $this->placeholder($s, $s['starts_at']);
+            }
+            return ['id' => $sessionId, 'moved' => $moved, 'taken' => $taken];
         });
+    }
+
+    /**
+     * Heti óra felvétele ($id = 0) vagy módosítása. A már legenerált, foglalás nélküli órák
+     * követik a változást; amelyikre van foglalás, a régi beállítással marad (ezek száma: kept).
+     */
+    public function saveRule(
+        int $id, int $locationId, int $weekday, string $startTime, int $duration, int $capacity, int $price, bool $active,
+    ): array {
+        return $this->tx(function () use ($id, $locationId, $weekday, $startTime, $duration, $capacity, $price, $active) {
+            if ($weekday < 1 || $weekday > 7 || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $startTime)) {
+                throw new RuleViolation('bad_value');
+            }
+            $terms = $this->terms($duration, $capacity, $price);
+            $kept = [];
+            if ($id === 0) {
+                $this->run(
+                    'INSERT INTO schedule_rules (location_id, weekday, start_time, duration_min, capacity, price_huf, active)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [$locationId, $weekday, $startTime, ...$terms, (int) $active]
+                );
+            } else {
+                $old = $this->one('SELECT * FROM schedule_rules WHERE id = ? FOR UPDATE', [$id]);
+                if (!$old) {
+                    throw new RuleViolation('bad_value');
+                }
+                $this->run(
+                    'UPDATE schedule_rules SET weekday = ?, start_time = ?, duration_min = ?, capacity = ?, price_huf = ?, active = ?
+                     WHERE id = ?',
+                    [$weekday, $startTime, ...$terms, (int) $active, $id]
+                );
+                $slot = [$this->sql($this->now()), $old['location_id'], $old['weekday'], $old['start_time']];
+                $where = "s.starts_at > ? AND s.location_id = ? AND WEEKDAY(s.starts_at) + 1 = ? AND TIME(s.starts_at) = ? AND s.status = 'open'";
+                $this->run(
+                    "DELETE s FROM class_sessions s LEFT JOIN bookings b ON b.session_id = s.id
+                     WHERE $where AND b.id IS NULL AND s.duration_min = ? AND s.capacity = ? AND s.price_huf = ?",
+                    [...$slot, $old['duration_min'], $old['capacity'], $old['price_huf']]
+                );
+                $kept = $this->run("SELECT s.* FROM class_sessions s WHERE $where FOR UPDATE", $slot)->fetchAll();
+                foreach ($active ? $kept : [] as $s) {
+                    // Azon a héten, ahol a régi óra megmaradt, ne jöjjön létre mellé az új is.
+                    $new = (new DateTimeImmutable($s['starts_at'], $this->tz))->modify('monday this week')
+                        ->modify('+' . ($weekday - 1) . ' days')->format('Y-m-d') . " $startTime:00";
+                    $this->placeholder($s, $new);
+                }
+            }
+            $this->generateSessions(8);
+            return ['kept' => count($kept)];
+        });
+    }
+
+    public function saveLocation(int $id, string $name, string $address): array
+    {
+        return $this->saveRow('locations', $id, ['name' => $this->label($name, 100), 'address' => $this->label($address, 200)]);
+    }
+
+    /** A már eladott bérleteket nem érinti. */
+    public function savePassType(int $id, string $name, int $credits, int $price, ?int $validityDays, bool $active): array
+    {
+        return $this->saveRow('pass_types', $id, [
+            'name' => $this->label($name, 100),
+            'credits' => $this->between($credits, 1, 500),
+            'price_huf' => $this->between($price, 0, 1_000_000),
+            'validity_days' => $validityDays === null ? null : $this->between($validityDays, 1, 3650),
+            'active' => (int) $active,
+        ]);
+    }
+
+    /** Egy eladott bérlet kézi javítása: új egyenleg és érvényesség. */
+    public function adjustPass(int $passId, int $balance, ?string $validUntil): array
+    {
+        return $this->tx(function () use ($passId, $balance, $validUntil) {
+            $p = $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [$passId]);
+            if (!$p || $p['status'] !== 'active') {
+                throw new RuleViolation('pass_invalid');
+            }
+            if ($validUntil !== null && DateTimeImmutable::createFromFormat('!Y-m-d', $validUntil)?->format('Y-m-d') !== $validUntil) {
+                throw new RuleViolation('bad_value');
+            }
+            $delta = $this->between($balance, 0, 500) - $this->balance($passId);
+            if ($delta !== 0) {
+                $this->ledger($passId, null, $delta, 'manual');
+            }
+            $this->run('UPDATE passes SET valid_until = ? WHERE id = ?', [$validUntil, $passId]);
+            return ['delta' => $delta];
+        });
+    }
+
+    /** Hely felszabadítása; $refund esetén az alkalom vagy a pénz visszajár. */
+    private function release(array $b, bool $refund): array
+    {
+        $payment = $b['payment_status'];
+        if ($refund) {
+            if ($b['pass_id'] !== null) {
+                $this->one('SELECT id FROM passes WHERE id = ? FOR UPDATE', [$b['pass_id']]);
+                $this->ledger((int) $b['pass_id'], (int) $b['id'], (int) $b['seats'], 'cancel_refund');
+            } elseif ($payment === 'paid') {
+                $payment = 'refund_due';
+            }
+        }
+        $this->run(
+            "UPDATE bookings SET status = 'cancelled', cancelled_at = ?, payment_status = ? WHERE id = ?",
+            [$this->sql($this->now()), $payment, $b['id']]
+        );
+        return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$b['id']]);
+    }
+
+    private function lockSession(int $id): array
+    {
+        return $this->one('SELECT * FROM class_sessions WHERE id = ? FOR UPDATE', [$id]) ?? throw new RuleViolation('no_session');
+    }
+
+    /** Elmaradtnak jelölt üres óra: megakadályozza, hogy a heti szabály újra létrehozza. */
+    private function placeholder(array $session, string $startsAt): void
+    {
+        $this->run(
+            "INSERT INTO class_sessions (location_id, starts_at, duration_min, capacity, price_huf, status)
+             VALUES (?, ?, ?, ?, ?, 'cancelled') ON DUPLICATE KEY UPDATE id = id",
+            [$session['location_id'], $startsAt, $session['duration_min'], $session['capacity'], $session['price_huf']]
+        );
+    }
+
+    private function clearPlaceholder(int $locationId, string $startsAt): void
+    {
+        $this->run(
+            "DELETE s FROM class_sessions s LEFT JOIN bookings b ON b.session_id = s.id
+             WHERE s.location_id = ? AND s.starts_at = ? AND s.status = 'cancelled' AND b.id IS NULL",
+            [$locationId, $startsAt]
+        );
+    }
+
+    /** @param string $table csak a kódban rögzített táblanév lehet */
+    private function saveRow(string $table, int $id, array $values): array
+    {
+        return $this->tx(function () use ($table, $id, $values) {
+            $set = implode(', ', array_map(fn ($c) => "$c = ?", array_keys($values)));
+            $params = array_values($values);
+            if ($id === 0) {
+                $this->run("INSERT INTO $table SET $set", $params);
+            } else {
+                $this->run("UPDATE $table SET $set WHERE id = ?", [...$params, $id]);
+            }
+            return [];
+        });
+    }
+
+    private function futureTime(string $value): string
+    {
+        $t = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, $this->tz);
+        if (!$t || $t->format('Y-m-d\TH:i') !== $value || $t <= $this->now()) {
+            throw new RuleViolation('bad_time');
+        }
+        return $this->sql($t);
+    }
+
+    private function terms(int $duration, int $capacity, int $price): array
+    {
+        return [$this->between($duration, 5, 600), $this->between($capacity, 1, 500), $this->between($price, 0, 1_000_000)];
+    }
+
+    private function between(int $v, int $min, int $max): int
+    {
+        return $v >= $min && $v <= $max ? $v : throw new RuleViolation('bad_value');
+    }
+
+    private function label(string $v, int $max): string
+    {
+        $v = trim($v);
+        return $v !== '' && mb_strlen($v) <= $max ? $v : throw new RuleViolation('bad_value');
     }
 
     /** Bérletigény. Csak markPassPaid után lesz használható. */
@@ -256,19 +488,47 @@ final class Studio
         return $p;
     }
 
-    /** Az oktatói lista: az elmúlt két hét és a jövő foglalásai. */
-    public function bookingList(): array
+    /**
+     * Az oktatói lista: az elmúlt két hét és a jövő órái a vendégekkel. Az elmaradt óra
+     * csak akkor látszik, ha volt rajta foglalás (őket értesíteni kell).
+     */
+    public function sessionList(): array
+    {
+        $since = $this->sql($this->now()->modify('-14 days'));
+        $sessions = [];
+        foreach ($this->run(
+            "SELECT s.*, l.name AS location, s.starts_at <= ? AS past
+             FROM class_sessions s JOIN locations l ON l.id = s.location_id
+             WHERE s.starts_at > ? AND (s.status = 'open' OR EXISTS (SELECT 1 FROM bookings b WHERE b.session_id = s.id))
+             ORDER BY s.starts_at, l.name",
+            [$this->sql($this->now()), $since]
+        ) as $s) {
+            $sessions[$s['id']] = $s + ['taken' => 0, 'bookings' => []];
+        }
+        foreach ($this->run(
+            "SELECT b.*, c.email FROM bookings b
+             JOIN customers c ON c.id = b.customer_id
+             JOIN class_sessions s ON s.id = b.session_id
+             WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due' OR s.status = 'cancelled')
+             ORDER BY b.status, b.name",
+            [$since]
+        ) as $b) {
+            $sessions[$b['session_id']]['bookings'][] = $b;
+            $sessions[$b['session_id']]['taken'] += $b['status'] === 'confirmed' ? (int) $b['seats'] : 0;
+        }
+        return array_values($sessions);
+    }
+
+    public function locations(): array
+    {
+        return $this->run('SELECT * FROM locations ORDER BY name')->fetchAll();
+    }
+
+    public function rules(): array
     {
         return $this->run(
-            "SELECT b.id, b.name, b.phone, c.email, b.seats, b.method, b.price_huf, b.payment_status, b.status, b.note,
-                    s.starts_at, l.name AS location
-             FROM bookings b
-             JOIN class_sessions s ON s.id = b.session_id
-             JOIN locations l ON l.id = s.location_id
-             JOIN customers c ON c.id = b.customer_id
-             WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due')
-             ORDER BY s.starts_at, l.name, b.name",
-            [$this->sql($this->now()->modify('-14 days'))]
+            'SELECT r.*, l.name AS location FROM schedule_rules r JOIN locations l ON l.id = r.location_id
+             ORDER BY r.active DESC, r.weekday, r.start_time'
         )->fetchAll();
     }
 
@@ -284,9 +544,10 @@ final class Studio
         )->fetchAll();
     }
 
+    /** Minden bérletfajta; az active = 0 már nem árulható. */
     public function passTypes(): array
     {
-        return $this->run('SELECT * FROM pass_types WHERE active = 1 ORDER BY credits')->fetchAll();
+        return $this->run('SELECT * FROM pass_types ORDER BY active DESC, credits')->fetchAll();
     }
 
     private function balance(int $passId): int
@@ -347,6 +608,9 @@ final class Studio
                     $this->db->rollBack();
                 }
                 $code = $e instanceof PDOException ? ($e->errorInfo[1] ?? 0) : 0;
+                if ($code === 1062) {
+                    throw new RuleViolation('duplicate');
+                }
                 if ($try >= 5 || !in_array($code, [1213, 1205, 1020], true)) {
                     throw $e;
                 }

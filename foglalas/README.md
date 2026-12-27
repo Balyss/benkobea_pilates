@@ -7,7 +7,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - `sql/schema.sql`: táblák. `sql/seed.example.sql`: kezdőadatok a mostani oldalról.
 - `src/Studio.php`: az összes szabály (órarend, foglalás, lemondás, bérlet, fizetettnek jelölés).
 - `../api/orarend.php`, `../api/foglalas.php`: ezeket hívja a `script.js`.
-- `../oktato/`: jelszavas oktatói oldal: foglalások, bérlet felvétele, fizetettnek jelölés.
+- `../oktato/`: jelszavas oktatói oldal telefonra: ki foglalt, vendég felvétele és törlése, órák, heti órarend, helyszínek, bérletek módosítása. Nézete: `views/oktato.php`.
 
 ## Szabályok (munkafeltevések)
 
@@ -16,6 +16,10 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).
 - Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. Üres `validity_days` = nem jár le.
 - Az online fizetés majd ugyanazt a `markPassPaid` / `markBookingPaid` lépést hívja.
+
+- Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
+- Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
+- A `berlet.html` ára és szövege nem az adatbázisból jön, külön kell átírni.
 
 ## Adatbázis: MySQL vagy Supabase
 
@@ -39,11 +43,11 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
-7. `/proba/oktato/`: belépés, majd "Órák létrehozása".
+7. `/proba/oktato/`: belépés (ez nyolc hétre előre létrehozza az órákat), majd Beállítások, Új heti óra: Nyírpazony, hétfő 18:00. **Ez kitalált időpont, élesítés előtt az oktató ellenőrizze.**
 8. `/proba/orarend.html`: próbafoglalás.
 
 Élesítés: próbaadatok törlése, `config.php` feltöltése az éles `foglalas/` mappába, az ág beolvasztása a `main`-be, a `proba` mappa törlése.
-Az órákat a gomb helyett napi cron is létrehozhatja: `php foglalas/bin/generate-sessions.php 8`.
+Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin/generate-sessions.php 8`.
 
 ## Teszt
 

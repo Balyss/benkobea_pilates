@@ -104,6 +104,54 @@ check('lejárat: óra a lejárat előtt', 'ok', code(fn () => $s->book(session('
 $db->exec("UPDATE pass_types SET credits = 99, validity_days = 1 WHERE id = 2");
 check('típus módosítása nem érinti az eladottat', 4, (int) $s->passInfo($order['token'])['balance']);
 
+// Oktatói módosítások
+$tz = new DateTimeZone('Europe/Budapest');
+$local = fn (string $w) => (new DateTimeImmutable($w, $tz))->format('Y-m-d\TH:i');
+$scalar = fn (string $q) => $db->query($q)->fetchColumn();
+$find = fn (int $sid) => array_values(array_filter($s->sessionList(), fn ($x) => (int) $x['id'] === $sid))[0] ?? null;
+$g = $s->addSession(1, $local('+6 days 10:00'), 60, 4, 2500)['id'];
+check('egyedi óra ugyanarra az időre nem megy', 'duplicate', code(fn () => $s->addSession(1, $local('+6 days 10:00'), 60, 4, 2500)));
+check('múltbeli óra nem megy', 'bad_time', code(fn () => $s->addSession(1, $local('-1 day'), 60, 4, 2500)));
+$own = paidPass(3);
+$own0 = (int) $own['balance'];
+$gp = $s->book($g, key16(), 'P', 'p@example.com', 2, null, $own['token']);
+$gc = $s->book($g, key16(), 'Q', 'q@example.com', 1);
+$s->markBookingPaid((int) $gc['id']);
+check('létszám a listában', 3, $find($g)['taken']);
+check('férőhely nem mehet a foglaltak alá', 'capacity_low', code(fn () => $s->updateSession($g, $local('+6 days 10:00'), 60, 2, 2500)));
+$s->updateSession($g, $local('+6 days 11:00'), 60, 10, 3000);
+check('a régi idő helye foglalt marad, hogy ne jöjjön újra létre', 'cancelled', $scalar("SELECT status FROM class_sessions WHERE location_id = 1 AND starts_at = '" . (new DateTimeImmutable('+6 days 10:00', $tz))->format('Y-m-d H:i:s') . "'"));
+check('visszatehető az eredeti időre', 'ok', code(fn () => $s->updateSession($g, $local('+6 days 10:00'), 60, 10, 3000)));
+$s->cancelSession($g);
+$s->cancelSession($g);
+check('elmaradt óra: bérlet egyszer visszajár', $own0, (int) $s->passInfo($own['token'])['balance']);
+check('elmaradt óra: fizetett foglalás visszatérítendő', 'refund_due', $scalar("SELECT payment_status FROM bookings WHERE id = {$gc['id']}"));
+check('elmaradt óra a vendégekkel látszik', 2, count($find($g)['bookings']));
+$g2 = $s->addSession(1, $local('+6 days 12:00'), 60, 4, 2500)['id'];
+$x = $s->book($g2, key16(), 'P', 'p@example.com', 1, null, $own['token']);
+$s->cancelByInstructor((int) $x['id'], false);
+check('oktatói törlés visszajárás nélkül', $own0 - 1, (int) $s->passInfo($own['token'])['balance']);
+$s->adjustPass((int) $own['id'], 7, '2030-01-31');
+check('kézi egyenleg', [7, '2030-01-31'], [(int) $s->passInfo($own['token'])['balance'], $s->passInfo($own['token'])['valid_until']]);
+check('hibás dátum', 'bad_value', code(fn () => $s->adjustPass((int) $own['id'], 7, '2030-02-31')));
+
+// Heti szabály módosítása: 4-es helyszín, szerda 17:30, az egyik órán van foglalás
+$s->generateSessions(8);
+$slots = fn () => $db->query("SELECT id, starts_at, status FROM class_sessions WHERE location_id = 4 AND starts_at > '" . (new DateTimeImmutable('now', $tz))->format('Y-m-d H:i:s') . "' ORDER BY starts_at")->fetchAll();
+$before = $slots();
+$booked = $before[1];
+$s->book((int) $booked['id'], key16(), 'R', 'r@example.com', 1);
+$rule = array_values(array_filter($s->rules(), fn ($r) => (int) $r['location_id'] === 4))[0];
+check('egy foglalt óra marad', 1, $s->saveRule((int) $rule['id'], 0, 4, '18:15', 60, 12, 2500, true)['kept']);
+$openNow = array_filter($slots(), fn ($r) => $r['status'] === 'open');
+check('hetente továbbra is egy óra van', count($openNow), count(array_unique(array_map(fn ($r) => (new DateTimeImmutable($r['starts_at']))->format('o-W'), $openNow))));
+check('a foglalt óra a régi időn maradt', 1, count(array_filter($openNow, fn ($r) => str_ends_with($r['starts_at'], '17:30:00'))));
+check('a többi átkerült', true, count(array_filter($openNow, fn ($r) => str_ends_with($r['starts_at'], '18:15:00'))) >= 6);
+$s->saveRule((int) $rule['id'], 0, 4, '18:15', 60, 12, 2500, false);
+check('szüneteltetve csak a foglalt óra marad', 1, count(array_filter($slots(), fn ($r) => $r['status'] === 'open')));
+check('azonos nevű bérletfajta', 'duplicate', code(fn () => $s->savePassType(0, '1 alkalmas', 1, 2500, null, true)));
+check('0 alkalmas bérletfajta', 'bad_value', code(fn () => $s->savePassType(0, 'Üres', 0, 2500, null, true)));
+
 // Versenyhelyzet: külön PHP folyamatok egyszerre
 check('30 egyidejű foglalás 5 helyre', ['full' => 25, 'ok' => 5], race(30, [session('+4 days', 5)]));
 $p5 = paidPass(3);
