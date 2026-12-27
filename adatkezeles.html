@@ -96,7 +96,7 @@
 <div class="legal-wrap">
 
   <h1>Adatkezelési tájékoztató</h1>
-  <p class="subtitle">Hatályos: 2025. január 1-től · Az EU 2016/679 rendelet (GDPR) alapján</p>
+  <p class="subtitle">Hatályos: <mark>[EGYEZTETNI: az élesítés napja]</mark>-tól · Az EU 2016/679 rendelet (GDPR) alapján</p>
 
   <h2>1. Az adatkezelő adatai</h2>
   <div class="info-box">
@@ -121,15 +121,15 @@
     <tbody>
       <tr>
         <td>Órafoglalás kezelése</td>
-        <td>Teljes név, e-mail cím, telefonszám, megjegyzés</td>
+        <td>Teljes név, e-mail cím, telefonszám, megjegyzés, a választott óra, létszám, fizetés módja és állapota, a foglalás és a lemondás időpontja</td>
         <td>Szerződés teljesítése (GDPR 6. cikk (1) b)</td>
-        <td>5 év</td>
+        <td>5 év <mark>[EGYEZTETNI]</mark></td>
       </tr>
       <tr>
-        <td>Visszaigazoló e-mail küldése</td>
-        <td>Teljes név, e-mail cím, foglalás részletei</td>
+        <td>Foglalási értesítő e-mail küldése</td>
+        <td>Teljes név, e-mail cím, telefonszám, megjegyzés, foglalás részletei</td>
         <td>Szerződés teljesítése (GDPR 6. cikk (1) b)</td>
-        <td>5 év</td>
+        <td>5 év <mark>[EGYEZTETNI]</mark></td>
       </tr>
       <tr>
         <td>Online fizetés (Stripe)</td>
@@ -139,9 +139,9 @@
       </tr>
       <tr>
         <td>Bérlet nyilvántartás</td>
-        <td>Név, felhasznált alkalmak száma</td>
+        <td>Név, e-mail cím, telefonszám, a bérlet fajtája, ára, érvényessége, a vásárolt, felhasznált és hátralévő alkalmak</td>
         <td>Szerződés teljesítése (GDPR 6. cikk (1) b)</td>
-        <td>5 év</td>
+        <td>5 év <mark>[EGYEZTETNI]</mark></td>
       </tr>
     </tbody>
   </table>
@@ -156,12 +156,19 @@
   </div>
   <p>A Stripe egy nemzetközileg elismert fizetési feldolgozó. A bankkártya adatok az Adatkezelőhöz nem jutnak el, azokat a Stripe biztonságosan kezeli.</p>
 
-  <h2>4. Adattovábbítás – EmailJS</h2>
-  <p>A foglalási értesítők küldéséhez az <strong>EmailJS</strong> szolgáltatást (EmailJS Ltd., Egyesült Királyság) használjuk. A foglaláskor megadott név és e-mail cím az értesítő küldéséhez szükséges mértékben kerül továbbításra. Az adatok az értesítő elküldése után törlésre kerülnek az EmailJS rendszeréből.</p>
+  <h2>4. Az adatok tárolása és az adatfeldolgozók</h2>
+  <p>A foglalások és a bérletek adatait a weboldal tárhelyén, adatbázisban tároljuk. A tárhelyet és az adatbázist a <strong>Rackhost Zrt.</strong> biztosítja, adatfeldolgozóként.</p>
+  <div class="info-box">
+    <p><strong>Rackhost Zrt.</strong></p>
+    <p><strong>Székhely:</strong> 6722 Szeged, Tisza Lajos körút 41.</p>
+    <p><strong>E-mail:</strong> info@rackhost.hu</p>
+    <p><strong>Adatfeldolgozói nyilatkozat:</strong> <a href="https://www.rackhost.hu/dpa" target="_blank" style="color:var(--sage-deep)">www.rackhost.hu/dpa</a></p>
+  </div>
+  <p>Az adatokhoz az Adatkezelő jelszóval védett felületen fér hozzá. Technikai okból hozzáférhet a weboldal üzemeltetője is, aki a foglalási értesítő e-maileket is megkapja: <mark>[EGYEZTETNI: az üzemeltető neve és elérhetősége]</mark>.</p>
+  <p>A foglalási értesítők küldéséhez az <strong>EmailJS</strong> szolgáltatást (EmailJS Pte. Ltd.) használjuk. Az értesítő tartalma: név, e-mail cím, telefonszám, megjegyzés és a foglalás részletei. Az EmailJS szerverei az Egyesült Államokban vannak, az elküldött értesítőket a szolgáltató legfeljebb 30 napig őrzi meg. Adatvédelmi tájékoztató: <a href="https://www.emailjs.com/legal/privacy-policy/" target="_blank" style="color:var(--sage-deep)">www.emailjs.com/legal/privacy-policy</a></p>
 
   <h2>5. Cookie-k (sütik)</h2>
-  <p>A weboldal <strong>nem használ</strong> marketing vagy nyomkövető cookie-kat. A Stripe fizetési oldal saját cookie-kat alkalmazhat; ezekre a Stripe adatvédelmi tájékoztatója vonatkozik.</p>
-  <p>A weboldal a foglalások nyomon követéséhez <strong>localStorage</strong> technológiát alkalmaz, amely kizárólag a felhasználó eszközén tárol adatot, és harmadik félnek nem kerül továbbításra.</p>
+  <p>A weboldal <strong>nem használ</strong> marketing vagy nyomkövető cookie-kat, és a foglaláshoz sem tesz sütit a látogató eszközére. Egyetlen, a belépéshez szükséges sütit az oktatói felület használ, ezt a vendégek nem kapják meg. A Stripe fizetési oldal saját cookie-kat alkalmazhat; ezekre a Stripe adatvédelmi tájékoztatója vonatkozik.</p>
 
   <h2>6. Az érintett jogai</h2>
   <p>A GDPR alapján az érintett az alábbi jogokkal rendelkezik:</p>

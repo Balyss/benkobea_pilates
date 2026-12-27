@@ -46,7 +46,19 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 7. `/proba/oktato/`: belépés (ez nyolc hétre előre létrehozza az órákat), majd Beállítások, Új heti óra: Nyírpazony, hétfő 18:00. **Ez kitalált időpont, élesítés előtt az oktató ellenőrizze.**
 8. `/proba/orarend.html`: próbafoglalás.
 
-Élesítés: próbaadatok törlése, `config.php` feltöltése az éles `foglalas/` mappába, az ág beolvasztása a `main`-be, a `proba` mappa törlése.
+### Élesítés
+
+1. Az `adatkezeles.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
+2. Az oktató ellenőrzi az órarendet az oktatói oldalon.
+3. phpMyAdmin, Exportálás: biztonsági mentés.
+4. phpMyAdmin, Importálás: `sql/probaadatok-torlese.sql`. **Csak élesítés előtt, mert minden foglalást és bérletet töröl.** Az órarend, a helyszínek és a bérletfajták megmaradnak.
+5. Az éles `index.html` mellett új `foglalas` mappa, bele a kitöltött `config.php`.
+6. Az ág beolvasztása a `main`-be: a GitHub Actions feltölti az oldalt.
+7. Ellenőrzés: `/foglalas/README.md` 403-at ad, `/oktato/` beenged, `/orarend.html` mutatja az órákat.
+8. A `proba` mappa törlése a tárhelyről.
+
+Visszaállítás: a beolvasztás visszavonása (revert) a `main`-en, ez a régi oldalt tölti vissza.
+
 Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin/generate-sessions.php 8`.
 
 ## Teszt
