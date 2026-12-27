@@ -37,7 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $id = (int) ($_POST['id'] ?? 0);
     try {
         if (!$loggedIn) {
-            if (config()['admin_hash'] !== '' && password_verify((string) ($_POST['password'] ?? ''), config()['admin_hash'])) {
+            $password = (string) config()['admin_password'];
+            if (strlen($password) >= 12 && hash_equals($password, (string) ($_POST['password'] ?? ''))) {
                 session_regenerate_id(true);
                 $_SESSION['ok'] = true;
             } else {
@@ -52,6 +53,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'pass_paid') {
             studio()->markPassPaid($id);
             $_SESSION['message'] = 'A bérlet fizetve, használható.';
+        } elseif ($action === 'generate') {
+            $_SESSION['message'] = studio()->generateSessions(8) . ' új óra került az órarendbe.';
         } elseif ($action === 'pass_new') {
             studio()->orderPass($id, (string) $_POST['name'], (string) $_POST['email']);
             $_SESSION['message'] = 'Bérlet felvéve. Fizetés után jelöld fizetettnek.';
@@ -105,6 +108,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       ?></div>
     </div>
   <?php endforeach; if ($group === null) echo '<p>Még nincs foglalás.</p>' ?>
+
+  <h2>Órarend</h2>
+  <?= button('generate', 0, 'Órák létrehozása a következő 8 hétre') ?>
 
   <h2>Új bérlet</h2>
   <form method="post" class="new"><?= csrf() ?>
