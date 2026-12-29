@@ -385,6 +385,7 @@ final class Studio
         $deadline = $this->deadline($b['starts_at']);
         return $b + [
             'started' => $b['starts_at'] <= $this->sql($this->now()),
+            'today' => substr($b['starts_at'], 0, 10) === $this->now()->format('Y-m-d'),
             'late' => $this->now() > $deadline,
             'deadline' => $this->sql($deadline),
             'cancel_hours' => $this->cancelHours,
@@ -547,6 +548,52 @@ final class Studio
         });
     }
 
+    /**
+     * Megjött a vendég (QR-kód vagy gomb). Egy foglalás csak egyszer és csak az óra napján
+     * használható fel. $paid: a helyszínen most ki is fizette.
+     */
+    public function checkIn(int $bookingId, bool $paid): array
+    {
+        return $this->tx(function () use ($bookingId, $paid) {
+            $s = $this->one(
+                'SELECT * FROM class_sessions WHERE id = (SELECT session_id FROM bookings WHERE id = ?) FOR UPDATE',
+                [$bookingId]
+            ) ?? throw new RuleViolation('no_booking');
+            $b = $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
+            if ($b['status'] !== 'confirmed') {
+                throw new RuleViolation('booking_cancelled');
+            }
+            if (substr($s['starts_at'], 0, 10) !== $this->now()->format('Y-m-d')) {
+                throw new RuleViolation('not_today');
+            }
+            if ($b['arrived_at'] !== null) {
+                throw new RuleViolation('already_in');
+            }
+            $this->run('UPDATE bookings SET arrived_at = ? WHERE id = ?', [$this->sql($this->now()), $bookingId]);
+            if ($paid) {
+                $this->payBooking($b, 'manual', null);
+            }
+            return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
+        });
+    }
+
+    /** Véletlen beolvasás visszavonása. A fizetést nem érinti. */
+    public function undoCheckIn(int $bookingId): void
+    {
+        $this->run('UPDATE bookings SET arrived_at = NULL WHERE id = ?', [$bookingId]);
+    }
+
+    private function payBooking(array $b, string $source, ?string $providerRef): void
+    {
+        if ($b['payment_status'] === 'unpaid') {
+            $this->run(
+                'UPDATE bookings SET payment_status = ? WHERE id = ?',
+                [$b['status'] === 'cancelled' ? 'refund_due' : 'paid', $b['id']]
+            );
+            $this->payment((int) $b['id'], null, (int) $b['price_huf'], $source, $providerRef);
+        }
+    }
+
     /** "Fizetettnek jelölés" egy órára. Lemondott foglalásnál visszatérítendőként rögzíti. */
     public function markBookingPaid(int $bookingId, string $source = 'manual', ?string $providerRef = null): array
     {
@@ -555,13 +602,7 @@ final class Studio
             if (!$b) {
                 throw new RuleViolation('no_booking');
             }
-            if ($b['payment_status'] === 'unpaid') {
-                $this->run(
-                    'UPDATE bookings SET payment_status = ? WHERE id = ?',
-                    [$b['status'] === 'cancelled' ? 'refund_due' : 'paid', $bookingId]
-                );
-                $this->payment($bookingId, null, (int) $b['price_huf'], $source, $providerRef);
-            }
+            $this->payBooking($b, $source, $providerRef);
             return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
         });
     }
@@ -590,7 +631,7 @@ final class Studio
         return $pass + [
             'expired' => $pass['valid_until'] !== null && $pass['valid_until'] < $today,
             'bookings' => $this->run(
-                "SELECT b.id, b.session_id, b.seats, b.method, b.pass_id, b.payment_status, s.starts_at, l.name AS location
+                "SELECT b.*, 1 AS today, s.starts_at, l.name AS location
                  FROM bookings b
                  JOIN class_sessions s ON s.id = b.session_id
                  JOIN locations l ON l.id = s.location_id
@@ -659,17 +700,18 @@ final class Studio
             }
             if ($b) {
                 $this->run(
-                    "UPDATE bookings SET method = 'pass', pass_id = ?, price_huf = 0, payment_status = 'paid' WHERE id = ?",
-                    [$id, $bookingId]
+                    "UPDATE bookings SET method = 'pass', pass_id = ?, price_huf = 0, payment_status = 'paid',
+                            arrived_at = COALESCE(arrived_at, ?) WHERE id = ?",
+                    [$id, $this->sql($now), $bookingId]
                 );
             } elseif ($sessionId !== null) {
                 $c = $this->one('SELECT name, phone FROM customers WHERE id = ?', [$p['customer_id']]);
                 $this->run(
                     "INSERT INTO bookings (session_id, customer_id, name, phone, seats, method, pass_id, price_huf,
-                                           payment_status, request_key, cancel_token, created_at)
-                     VALUES (?, ?, ?, ?, ?, 'pass', ?, 0, 'paid', ?, ?, ?)",
+                                           payment_status, request_key, cancel_token, created_at, arrived_at)
+                     VALUES (?, ?, ?, ?, ?, 'pass', ?, 0, 'paid', ?, ?, ?, ?)",
                     [$sessionId, $p['customer_id'], $c['name'], $c['phone'], $count, $id,
-                        bin2hex(random_bytes(16)), bin2hex(random_bytes(16)), $this->sql($now)]
+                        bin2hex(random_bytes(16)), bin2hex(random_bytes(16)), $this->sql($now), $this->sql($now)]
                 );
                 $bookingId = (int) $this->db->lastInsertId();
             }

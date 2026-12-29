@@ -40,8 +40,9 @@ final class Letters
             ? "Az óráig már kevesebb mint {$b['cancel_hours']} óra van, ezért ezt a foglalást már nem lehet díjmentesen lemondani. Ha mégsem tudsz jönni, kérlek akkor is jelezd a gombbal, hogy más jöhessen a helyedre."
             : 'Ha mégsem tudsz jönni, a gombbal lemondhatod. Díjmentesen eddig: ' . self::when($b['deadline']) . '.';
         return $this->letter($b, 'Foglalásod visszaigazolása: ' . self::when($b['starts_at']),
-            ['Köszönjük, a helyed le van foglalva! Várunk szeretettel.'], $rows, [$rules],
-            ['Foglalás lemondása', $this->cancelUrl($b)]);
+            ['Köszönjük, a helyed le van foglalva! Várunk szeretettel.'], $rows,
+            ['Az órán mutasd meg a QR-kódot a telefonodon. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk a foglalásodat.', $rules],
+            ['Foglalás lemondása', $this->cancelUrl($b)], "{$this->baseUrl}/oktato/?foglalas={$b['cancel_token']}");
     }
 
     private function cancelledByGuest(array $b): array
@@ -72,8 +73,9 @@ final class Letters
             ? 'Ha az új időpont nem jó neked, kérlek írj vagy hívj minket, és megoldjuk.'
             : 'Ha az új időpont nem jó neked, a gombbal lemondhatod. Díjmentesen eddig: ' . self::when($b['deadline']) . '.';
         return $this->letter($b, 'Megváltozott az óra időpontja: ' . self::when($b['starts_at']),
-            ['Az óra, amire foglaltál, új időpontra került. A foglalásod megmaradt, nincs vele teendőd.'], $rows, [$rules],
-            ['Foglalás lemondása', $this->cancelUrl($b)]);
+            ['Az óra, amire foglaltál, új időpontra került. A foglalásod megmaradt, nincs vele teendőd.'], $rows,
+            ['Az órán mutasd meg a QR-kódot a telefonodon. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk a foglalásodat.', $rules],
+            ['Foglalás lemondása', $this->cancelUrl($b)], "{$this->baseUrl}/oktato/?foglalas={$b['cancel_token']}");
     }
 
     private function passPaid(array $p): array
@@ -152,7 +154,7 @@ final class Letters
         }
         $html .= '</table>';
         if ($qr) {
-            $html .= '<p style="text-align:center"><img alt="A bérleted QR-kódja" width="240" height="240" src="data:image/png;base64,'
+            $html .= '<p style="text-align:center"><img alt="QR-kód az órára" width="240" height="240" src="data:image/png;base64,'
                 . base64_encode(Qr::png($qr)) . '"></p>';
         }
         foreach ($outro as $p) {

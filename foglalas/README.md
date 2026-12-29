@@ -30,6 +30,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Az űrlap elküldi a képernyőn látott egyenleget. Ha közben megváltozott, nem von le, így a dupla koppintás sem von le kétszer.
 - Tévedés javítása: az Órák lapon a foglalás törlése (az alkalom visszajár), óra nélküli levonásnál a Bérletek lapon a bérlet módosítása.
 - Belépéskor választható, hogy az eszköz 30 napig belépve maradjon. Az `admin_password` cseréje minden eszközt kiléptet.
+- A foglalás visszaigazoló levelében is van QR-kód: `/oktato/?foglalas=KÓD`. Beolvasás után a Megjött gomb rögzíti az érkezést (`bookings.arrived_at`), helyszíni fizetésnél egyben a fizetést is. Egy foglalás csak egyszer és csak az óra napján használható fel; tévedésnél visszavonható. Ugyanez a gomb QR-kód nélkül az Órák lapon is ott van.
 - `src/Qr.php` készíti a képet (zlib kell hozzá, GD nem), `lib/qrcode`: QRCode for PHP, Kazuhiko Arase, MIT licenc.
 
 ## Levelek
@@ -63,7 +64,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 1. PHP 8.0 vagy újabb a Rackhoston.
 2. GitHubon a `foglalas-alapok` ág letöltése ZIP-ben, kicsomagolás.
-3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `foglalas/sql/2-emailek.sql`.
+3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `foglalas/sql/2-emailek.sql` és `foglalas/sql/3-megjelenes.sql`.
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
@@ -87,5 +88,5 @@ Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin
 
 ## Teszt
 
-Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` betöltése, majd
+Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` betöltése, majd
 `TEST_DSN='mysql:host=...;dbname=...;charset=utf8mb4' TEST_USER=... TEST_PASSWORD=... php foglalas/tests/run.php`

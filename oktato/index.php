@@ -21,6 +21,8 @@ $_SESSION['csrf'] ??= bin2hex(random_bytes(16));
 
 const TABS = ['orak' => 'Órák', 'berletek' => 'Bérletek', 'beallitasok' => 'Beállítások'];
 const ERRORS = [
+    'already_in'   => 'Ezt a foglalást már beolvasták, másodszor nem használható fel.',
+    'booking_cancelled' => 'Ezt a foglalást lemondták.',
     'bad_contact'  => 'Hiányzó név vagy hibás email cím.',
     'bad_value'    => 'Valamelyik mező hibás vagy üres.',
     'bad_time'     => 'Az időpontnak a jövőben kell lennie.',
@@ -83,6 +85,12 @@ function perform(string $action, int $id): string
         case 'booking_paid':
             $s->markBookingPaid($id);
             return 'Fizetettnek jelölve.';
+        case 'booking_in':
+            $b = $s->checkIn($id, isset($_POST['paid']));
+            return "Rendben, {$b['name']} megjött." . ($b['payment_status'] === 'paid' ? ' A foglalás ki van fizetve.' : ' Még nem fizetett!');
+        case 'booking_in_undo':
+            $s->undoCheckIn($id);
+            return 'Visszavonva, a vendég nincs megérkezettnek jelölve.';
         case 'booking_cancel':
             $s->cancelByInstructor($id, isset($_POST['refund']));
             return 'Foglalás törölve, a hely felszabadult.' . ($mail ? ' A vendég emailt kap róla.' : '');
@@ -164,8 +172,10 @@ if (empty($_SESSION['ok']) && remembered()) {
     logIn();
 }
 $loggedIn = $_SESSION['ok'] ?? false;
-// A bérlet QR-kódja ide mutat: ./?berlet=KÓD
-$passToken = is_string($_GET['berlet'] ?? null) && preg_match('/^[a-f0-9]{32}$/', $_GET['berlet']) ? $_GET['berlet'] : '';
+// A QR-kódok ide mutatnak: ./?berlet=KÓD vagy ./?foglalas=KÓD
+$scanned = fn (string $k) => is_string($_GET[$k] ?? null) && preg_match('/^[a-f0-9]{32}$/', $_GET[$k]) ? $_GET[$k] : '';
+$passToken = $scanned('berlet');
+$bookingToken = $passToken ? '' : $scanned('foglalas');
 $tab = isset($_GET['lap'], TABS[$_GET['lap']]) ? $_GET['lap'] : 'orak';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -193,7 +203,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['message'] = 'Nem sikerült. ' . (ERRORS[$e->getMessage()] ?? $e->getMessage());
     }
     $open = (int) ($_POST['open'] ?? 0);
-    header('Location: ./?' . ($passToken ? "berlet=$passToken" : "lap=$tab" . ($open ? "&nyitva=$open#ora-$open" : '')), true, 303);
+    header('Location: ./?' . match (true) {
+        $passToken !== '' => "berlet=$passToken",
+        $bookingToken !== '' => "foglalas=$bookingToken",
+        default => "lap=$tab" . ($open ? "&nyitva=$open#ora-$open" : ''),
+    }, true, 303);
     sendQueuedMail();
     exit;
 }

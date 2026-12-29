@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/** @var bool $loggedIn @var string $tab @var string $message @var int $open @var array $failedMail @var string $passToken */
+/** @var bool $loggedIn @var string $tab @var string $message @var int $open @var array $failedMail @var string $passToken @var string $bookingToken */
 
 const DAYS = [1 => 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
 const MONTHS = [1 => 'jan.', 'febr.', 'márc.', 'ápr.', 'máj.', 'jún.', 'júl.', 'aug.', 'szept.', 'okt.', 'nov.', 'dec.'];
@@ -37,6 +37,48 @@ function check(string $label, string $name, bool $on): string
 {
     return '<label class="check"><input type="checkbox" name="' . $name . '"' . ($on ? ' checked' : '') . '> ' . h($label) . '</label>';
 }
+/** Megjött-e a vendég, és a hozzá tartozó gombok. $open: melyik óra kártyája maradjon nyitva. */
+function arrival(array $b, int $open = 0): string
+{
+    $id = (int) $b['id'];
+    if ($b['arrived_at']) {
+        return '<p class="msg">Megjött ✓ ' . h(when($b['arrived_at'])) . '</p>'
+            . ($b['payment_status'] === 'unpaid' ? form('booking_paid', $id, $open) . '<button>Fizetett ' . ft($b['price_huf']) . '-ot</button></form>' : '')
+            . '<details><summary>Tévedés volt</summary>' . form('booking_in_undo', $id, $open) . '<button class="danger">Mégsem jött meg</button></form></details>';
+    }
+    if ($b['payment_status'] !== 'unpaid') {
+        return form('booking_in', $id, $open) . '<button>Megjött</button></form>';
+    }
+    return form('booking_in', $id, $open) . '<input type="hidden" name="paid" value="1"><button>Megjött és fizetett ' . ft($b['price_huf']) . '-ot</button></form>'
+        . form('booking_in', $id, $open) . '<button class="plain">Megjött, de még nem fizetett</button></form>';
+}
+/** A beolvasott foglalás lapja. */
+function bookingPanel(array $b): void
+{
+    // Ez a lényeg: első pillantásra látszódjon, érvényes-e a foglalás.
+    [$class, $verdict] = match (true) {
+        $b['status'] === 'cancelled' => ['bad', '✗ Nem érvényes: lemondták'],
+        $b['arrived_at'] !== null => ['used', '✓ Már beolvasva, megjött'],
+        !$b['today'] => ['bad', '✗ Nem mai órára szól'],
+        default => ['good', '✓ Érvényes foglalás'],
+    };
+    ?>
+    <section class="card pass">
+      <p class="verdict <?= $class ?>"><?= $verdict ?></p>
+      <h2><?= h($b['name']) ?></h2>
+      <p class="balance"><?= h($b['seats']) ?> fő</p>
+      <p><strong><?= h(when($b['starts_at'])) ?></strong><small><?= h($b['location']) ?></small></p>
+      <?php if ($b['status'] === 'confirmed'): ?>
+        <p><?= match (true) {
+            $b['method'] === 'pass' => 'Bérletből foglalt, az alkalom már le van vonva.',
+            $b['payment_status'] === 'paid' => 'Ki van fizetve.',
+            default => 'Még nem fizetett: ' . ft($b['price_huf']),
+        } ?></p>
+        <?php if ($b['today'] || $b['arrived_at']): ?><?= arrival($b) ?><?php endif ?>
+      <?php endif ?>
+    </section>
+    <?php
+}
 /** A beolvasott bérlet lapja. */
 function passPanel(array $p): void
 {
@@ -55,10 +97,10 @@ function passPanel(array $p): void
         $covered = $covered || $b['payment_status'] === 'paid'; ?>
       <div class="guest"><strong>Mai foglalása: <?= h(substr($b['starts_at'], 11, 5)) ?></strong>, <?= h($b['seats']) ?> fő<small><?= h($b['location']) ?></small>
         <?php if ($b['payment_status'] === 'paid'): ?>
-          <p class="msg"><?= $b['method'] === 'pass' ? 'Az alkalom már le van vonva, nincs teendőd.' : 'Ez a foglalás már ki van fizetve, nincs teendőd.' ?></p>
+          <p><?= $b['method'] === 'pass' ? 'Az alkalom már le van vonva.' : 'Ez a foglalás már ki van fizetve.' ?></p><?= arrival($b) ?>
         <?php elseif ($usable && $balance >= $b['seats']): ?>
           <p>Helyszíni fizetéssel foglalt, még nem fizetett.</p><?= $use('f' . $b['id']) ?><button><?= h($b['seats']) ?> alkalom levonása erre az órára</button></form>
-        <?php else: ?><p>Helyszíni fizetéssel foglalt, még nem fizetett.</p><?php endif ?></div>
+        <?php else: ?><p>Helyszíni fizetéssel foglalt, még nem fizetett.</p><?= arrival($b) ?><?php endif ?></div>
     <?php endforeach ?>
     <?php if ($usable):
         $targets = [];
@@ -100,6 +142,7 @@ function sessionCard(array $s, array $passes, bool $open): void
     $id = (int) $s['id'];
     $off = $s['status'] === 'cancelled';
     $editable = !$off && !$s['past'];
+    $today = substr($s['starts_at'], 0, 10) === (new DateTimeImmutable('now', new DateTimeZone('Europe/Budapest')))->format('Y-m-d');
     ?>
     <details class="card<?= $off ? ' off' : '' ?>" id="ora-<?= $id ?>"<?= $open ? ' open' : '' ?>>
       <summary><span><strong><?= h(when($s['starts_at'])) ?></strong><small><?= h($s['location']) ?></small></span>
@@ -117,8 +160,9 @@ function sessionCard(array $s, array $passes, bool $open): void
           <small><a href="mailto:<?= h($b['email']) ?>"><?= h($b['email']) ?></a><?php if ($b['phone']): ?> · <a href="tel:<?= h(preg_replace('/[^\d+]/', '', $b['phone'])) ?>"><?= h($b['phone']) ?></a><?php endif ?></small>
           <?php if ($b['note']): ?><small>„<?= h($b['note']) ?>”</small><?php endif ?>
           <?php if ($b['status'] === 'confirmed'): ?>
+          <?php if ($today || $b['arrived_at']): ?><?= arrival($b, $id) ?><?php endif ?>
           <div class="row">
-            <?php if ($b['payment_status'] === 'unpaid'): ?><?= form('booking_paid', $bid, $id) ?><button>Fizetett</button></form><?php endif ?>
+            <?php if (!$today && !$b['arrived_at'] && $b['payment_status'] === 'unpaid'): ?><?= form('booking_paid', $bid, $id) ?><button>Fizetett</button></form><?php endif ?>
             <details><summary>Foglalás törlése</summary><?= form('booking_cancel', $bid, $id, 'Biztosan törlöd ezt a foglalást?') ?>
               <?= check('Visszajár az alkalom vagy a pénz', 'refund', true) ?><button class="danger">Törlés</button></form></details>
           </div>
@@ -176,7 +220,12 @@ function sessionCard(array $s, array $passes, bool $open): void
     form input:not([type=checkbox]), form select { display: block; width: 100%; padding: 12px; margin-top: 4px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
     .check input { width: 20px; height: 20px; vertical-align: middle; }
     .pass { padding-bottom: 14px; }
+    button.plain { background: var(--sand); color: inherit; margin-top: 8px; }
     .pass h2 { margin: 16px 0 0; }
+    .verdict { margin: 14px 0 0; padding: 16px 12px; border-radius: 12px; font-size: 22px; font-weight: 700; text-align: center; color: #fff; }
+    .good { background: #2f7d4f; }
+    .bad { background: #a4472f; }
+    .used { background: #8a6414; }
     .balance { font-size: 34px; font-weight: 700; margin: 4px 0; }
     button { min-height: 44px; padding: 10px 18px; font-size: 16px; border: 0; border-radius: 22px; background: var(--sage-deep); color: #fff; cursor: pointer; }
     button.danger { background: #a4472f; margin-top: 12px; }
@@ -187,10 +236,10 @@ function sessionCard(array $s, array $passes, bool $open): void
 <h1>Oktatói oldal</h1>
 <?php if ($message): ?><p class="msg" role="status"><?= h($message) ?></p><?php endif ?>
 <?php if (!$loggedIn): ?>
-  <?php if ($passToken): ?><p class="msg">Ezt a QR-kódot az oktató olvassa be az órán. Ha ez a te bérleted, elég megmutatnod neki a kódot.</p><?php endif ?>
+  <?php if ($passToken || $bookingToken): ?><p class="msg">Ezt a QR-kódot az oktató olvassa be az órán. Ha ez a te kódod, elég megmutatnod neki a kódot.</p><?php endif ?>
   <?= form('login') ?><?= field('Jelszó', 'password', '', 'password', 'required autocomplete="current-password"') ?><?= check('Maradjak belépve ezen az eszközön 30 napig', 'remember', true) ?><button>Belépés</button></form>
 <?php else: $s = studio(); ?>
-  <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab && !$passToken ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
+  <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab && !$passToken && !$bookingToken ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
 
   <?php if ($failedMail): ?>
     <details class="card"><summary><strong><?= count($failedMail) ?> levél nem ment ki</strong></summary>
@@ -205,6 +254,13 @@ function sessionCard(array $s, array $passes, bool $open): void
         passPanel($s->scanPass($passToken));
     } catch (RuleViolation) { ?>
       <p class="full">Ezt a bérletet nem találom. Keresd meg a vendéget név szerint a Bérletek lapon!</p>
+    <?php } ?>
+
+  <?php elseif ($bookingToken):
+    try {
+        bookingPanel($s->bookingInfo($bookingToken));
+    } catch (RuleViolation) { ?>
+      <p class="full">Ezt a foglalást nem találom. Keresd meg a vendéget név szerint az Órák lapon!</p>
     <?php } ?>
 
   <?php elseif ($tab === 'orak'):

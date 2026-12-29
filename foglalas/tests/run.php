@@ -155,7 +155,7 @@ check('nem mai óra', 'not_today', code(fn () => $s->usePass($qt, 7, 1, $other))
 check('óra nélküli levonás', 6, $s->usePass($qt, 7, 1, null)['balance']);
 $s->cancelByInstructor((int) $s->scanPass($qt)['bookings'][0]['id'], true);
 check('tévedés: törléskor visszajár', 7, $bal());
-$later = session('+20 days 18:00', 5);
+$later = session('+20 days 18:00', 9);
 $cash = $s->book($later, key16(), 'Quentin', 'qr@example.com', 2);
 $stranger = $s->book($later, key16(), 'Más', 'mas@example.com', 1);
 check('más vendég foglalása nem fizethető', 'changed', code(fn () => $s->usePass($qt, 7, 1, null, (int) $stranger['id'])));
@@ -167,6 +167,21 @@ check('az utolsó érvényes napon még jó, de 2 alkalomra nem elég', 'pass_em
 $s->adjustPass((int) $qp['id'], 1, (new DateTimeImmutable('+19 days', $tz))->format('Y-m-d'));
 check('lejárt bérlet', ['pass_expired', true], [code(fn () => $s->usePass($qt, 1, 1, null)), $s->scanPass($qt)['expired']]);
 check('fizetetlen és ismeretlen bérlet', ['pass_invalid', 'pass_invalid'], [code(fn () => $s->usePass($s->orderPass(3, 'X', 'x@example.com')['token'], 0, 1, null)), code(fn () => $s->scanPass('nincs'))]);
+
+// Foglalás beolvasása: egyszer, csak aznap
+$cb = $s->book($later, key16(), 'Csaba', 'csaba@example.com', 2);
+$cid = (int) $cb['id'];
+check('más napi óra foglalása nem olvasható be', 'not_today', code(fn () => $s->checkIn((int) $s->book($other, key16(), 'Csaba', 'csaba@example.com', 1)['id'], true)));
+$in = $s->checkIn($cid, true);
+check('megjött és fizetett', ['paid', true, 5000], [$in['payment_status'], $in['arrived_at'] !== null, (int) $scalar("SELECT amount_huf FROM payments WHERE booking_id = $cid")]);
+check('másodszor nem használható fel, és nincs új befizetés', ['already_in', 1], [code(fn () => $s->checkIn($cid, true)), (int) $scalar("SELECT COUNT(*) FROM payments WHERE booking_id = $cid")]);
+$s->undoCheckIn($cid);
+check('visszavonás után újra beolvasható, egy befizetéssel', ['ok', 1], [code(fn () => $s->checkIn($cid, true)), (int) $scalar("SELECT COUNT(*) FROM payments WHERE booking_id = $cid")]);
+check('megjött, de nem fizetett', 'unpaid', $s->checkIn((int) $stranger['id'], false)['payment_status']);
+check('a bérletből kifizetett foglalás is megérkezett', 'already_in', code(fn () => $s->checkIn((int) $cash['id'], false)));
+$gone = $s->book($later, key16(), 'Tibor', 'tibor@example.com', 1);
+$s->cancel($gone['cancel_token']);
+check('lemondott és ismeretlen foglalás', ['booking_cancelled', 'no_booking'], [code(fn () => $s->checkIn((int) $gone['id'], true)), code(fn () => $s->checkIn(99999999, true))]);
 $clockNow = $realNow;
 
 // Heti szabály módosítása: 4-es helyszín, szerda 17:30, az egyik órán van foglalás
@@ -203,6 +218,7 @@ $m->book($ms, $k, 'Kovács Anna', 'anna@example.com', 2);
 $got = $take();
 check('dupla küldésből egy visszaigazolás', 1, count($got));
 check('visszaigazolás tartalma', [], $has($got[0], 'Kedves Kovács Anna!', ' 18:00 (60 perc)', 'Pilates Nyírpazony', 'Vasvári Pál u. 32.', '2 fő', '5 000 Ft, a helyszínen', "https://pelda.hu/proba/lemondas/?k={$mb['cancel_token']}"));
+check('a visszaigazolásban a foglalás QR-kódja van', true, str_contains($got[0]['html'], base64_encode(Qr::png("https://pelda.hu/proba/oktato/?foglalas={$mb['cancel_token']}"))));
 check('elküldés után üres a várólista', 0, (int) $scalar('SELECT COUNT(*) FROM emails'));
 check('sikertelen foglalásról nincs levél', ['full', 0], [code(fn () => $m->book($ms, key16(), 'B', 'b@example.com', 3)), count($take())]);
 $m->book($ms, key16(), 'Nyerj most: evil.com', 'x@example.com', 1);
