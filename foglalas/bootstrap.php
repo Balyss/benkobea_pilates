@@ -49,6 +49,12 @@ function queueLetter(string $event, array $data): void
     $mail = mailConfig();
     $letters = new Letters(rtrim($mail['site'], '/') . $folder);
     $outbox = new Outbox(db());
+    if ($event === 'withdrawal') {
+        $outbox->add($letters->withdrawalNotice($data, $mail['notify']));
+        if (!$data['known']) {
+            return;
+        }
+    }
     $outbox->add($letters->forEvent($event, $data));
     if ($event === 'cancelled_by_guest') {
         $outbox->add($letters->cancelNotice($data, $mail['notify']));

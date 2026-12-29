@@ -26,6 +26,7 @@ final class Letters
             'session_moved' => $this->sessionMoved($d),
             'pass_ordered' => $this->passOrdered($d),
             'pass_paid' => $this->passPaid($d),
+            'withdrawal' => $this->withdrawal($d),
         };
     }
 
@@ -83,7 +84,9 @@ final class Letters
         return $this->letter($p, "Bérletrendelés: {$p['credits']} alkalom",
             ['Köszönjük, megkaptuk a bérletrendelésedet! A bérletet fizetés után használhatod, erről külön emailt küldünk.'],
             ['Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false)],
-            $p['method'] === 'card' ? [] : ['A bérletet az órán tudod kifizetni. Mutasd meg ezt a QR-kódot, vagy mondd meg a nevedet.'],
+            [...($p['method'] === 'card' ? [] : ['A bérletet az órán tudod kifizetni. Mutasd meg ezt a QR-kódot, vagy mondd meg a nevedet.']),
+                'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf.html',
+                'A rendeléstől 14 napon belül indoklás nélkül elállhatsz. Ilyenkor csak a már felhasznált alkalmak árát kell kifizetned, a többi visszajár. Ha minden alkalmat felhasználtál, már nem állhatsz el. Elállás a szerződéstől: ' . $this->baseUrl . '/elallas/'],
             $this->timetable(), "{$this->baseUrl}/oktato/?berlet={$p['token']}");
     }
 
@@ -102,6 +105,28 @@ final class Letters
                 'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
             ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend.html#berlet={$p['token']}"],
             "{$this->baseUrl}/oktato/?berlet={$p['token']}");
+    }
+
+    /** Átvételi elismervény: a nyilatkozat tartalma és időpontja (45/2014. Korm. rendelet 22. §). */
+    private function withdrawal(array $w): array
+    {
+        return $this->letter($w, 'Megkaptuk az elállásodat',
+            ['Megkaptuk a nyilatkozatodat, amelyben elállsz az alábbi szerződéstől. Ez a levél az átvétel elismerése.'], $this->withdrawalRows($w),
+            ['Hamarosan keresünk. Ami visszajár, azt legkésőbb a nyilatkozatodtól számított 14 napon belül visszafizetjük.'], null);
+    }
+
+    public function withdrawalNotice(array $w, string $to): array
+    {
+        return $this->render($to, "Elállás: {$w['name']}", 'Szia!', ['Egy vendég elállási nyilatkozatot küldött a weboldalon.'],
+            $this->withdrawalRows($w) + ['Teendő' => $w['known']
+                ? 'a visszajáró összeget 14 napon belül vissza kell fizetni, utána a bérlet egyenlegét 0-ra kell állítani az oktatói oldalon'
+                : 'ezzel az email címmel nincs bérlet, ezért nem kapott elismervényt. Írj neki, lehet, hogy elgépelte'],
+            [], null);
+    }
+
+    private function withdrawalRows(array $w): array
+    {
+        return ['Név' => $w['name'], 'Email' => $w['email'], 'Szerződés' => $w['contract'], 'Elküldve' => self::when($w['at'])];
     }
 
     /** Rövid jelzés az oldal gazdájának, mert online lemondáskor más nem szól neki. */
@@ -162,7 +187,7 @@ final class Letters
 
     private function timetable(): array { return ['Órarend megnyitása', "{$this->baseUrl}/orarend.html"]; }
 
-    private function letter(array $d, string $subject, array $intro, array $rows, array $outro, array $button, ?string $qr = null): array
+    private function letter(array $d, string $subject, array $intro, array $rows, array $outro, ?array $button, ?string $qr = null): array
     {
         // A nevet bárki beírhatja más email címéhez, ezért csak névnek látszó szöveg kerülhet a levélbe.
         $isName = mb_strlen($d['name']) <= 60 && preg_match('/^[\p{L}\'-]+\.?( [\p{L}\'-]+\.?)*$/u', $d['name']);

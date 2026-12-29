@@ -280,6 +280,11 @@ $m->cancelByInstructor((int) $ib['id'], true);
 check('oktatói törlés levele', [], $has($take()[1], 'töröltük', 'visszakerült 1 alkalom, így most 9'));
 check('ismeretlen lemondó kód', 'no_booking', code(fn () => $m->bookingInfo('nincs')));
 
+$m->withdraw('Dóra', 'DORA@example.com', '10 alkalmas bérlet');
+check('elállás elismervénye a tartalommal és az időponttal', [], $has($take()[0], '10 alkalmas bérlet', 'dora@example.com', Letters::when($clockNow->setTimezone(new DateTimeZone('Europe/Budapest'))->format('Y-m-d H:i:s'))));
+check('elállás hibás címmel', 'bad_contact', code(fn () => $m->withdraw('Dóra', 'nem-cim', 'bérlet')));
+check('elállás a szerződés megnevezése nélkül', 'bad_value', code(fn () => $m->withdraw('Dóra', 'dora@example.com', ' ')));
+
 $fail = fn () => throw new RuntimeException('SMTP hiba');
 $fb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1);
 $outbox->flush($fail);

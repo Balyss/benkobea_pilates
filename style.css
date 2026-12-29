@@ -282,6 +282,11 @@ button { font-family: inherit; cursor: pointer; }
 .form-submit:hover { background: var(--foreground); }
 .form-submit:disabled { opacity: 0.6; cursor: not-allowed; }
 
+.form-legal { font-size: 13px; line-height: 1.5; color: var(--muted-fg); margin: 0 0 14px; }
+.form-legal a { color: var(--sage-deep); text-decoration: underline; }
+.form-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.form-check input { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+
 /* Fizetési mód */
 .payment-options { display: flex; flex-direction: column; gap: 10px; }
 .payment-option {

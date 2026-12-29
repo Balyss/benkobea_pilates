@@ -26,6 +26,7 @@ const BOOKING_ERRORS = {
   pass_invalid: "Ez a bérlet nem érvényes. Kérlek egyeztess Beával!",
   pass_expired: "A bérleted az óra napján már nem érvényes.",
   too_many:     "Ezzel az email címmel ma már sok foglalás érkezett. Kérlek írj vagy hívd fel Beát!",
+  no_consent:   "Kérlek pipáld be a gomb feletti nyilatkozatot!",
   pass_empty:   "Nincs elég alkalom a bérleteden.",
 };
 
@@ -153,6 +154,19 @@ if (document.getElementById("sessionsList")) initTimetable();
    4. FOGLALÁSI MODAL
    ==================================================== */
 
+// A fizetési kötelezettséget a gombnak kell jeleznie (45/2014. Korm. rendelet 15. §).
+const PASS_LABEL = "Megrendelés fizetési kötelezettséggel →";
+
+function bookingLabel() {
+  return document.getElementById("paymentPassRadio").checked
+    ? "Foglalás a bérletemből →" : "Foglalás fizetési kötelezettséggel →";
+}
+
+document.querySelectorAll('input[name="payment"]').forEach(r => r.addEventListener("change", () => {
+  const btn = document.getElementById("submitBtn");
+  if (!btn.disabled) btn.textContent = bookingLabel();
+}));
+
 function openModal(sessionId) {
   selectedSession = SESSIONS.find(s => s.id === sessionId);
   if (!selectedSession) return;
@@ -176,7 +190,7 @@ function openModal(sessionId) {
   });
   document.getElementById("successBox").style.display = "none";
   document.getElementById("submitBtn").disabled = false;
-  document.getElementById("submitBtn").textContent = "Foglalás küldése →";
+  document.getElementById("submitBtn").textContent = bookingLabel();
 
   document.getElementById("modalOverlay").classList.add("open");
   document.body.style.overflow = "hidden";
@@ -261,14 +275,14 @@ async function submitBooking() {
     result = await res.json();
     if (!res.ok) {
       btn.disabled = false;
-      btn.textContent = "Foglalás küldése →";
+      btn.textContent = bookingLabel();
       alert(BOOKING_ERRORS[result.error] || "Hiba történt. Kérlek próbáld újra!");
       return;
     }
   } catch (err) {
     console.error("Foglalási hiba:", err);
     btn.disabled = false;
-    btn.textContent = "Foglalás küldése →";
+    btn.textContent = bookingLabel();
     alert("Hiba történt. Kérlek próbáld újra!");
     return;
   }
@@ -323,10 +337,11 @@ function openPassModal(type) {
   document.getElementById("passName").textContent = `${type.credits} alkalmas bérlet`;
   document.getElementById("passPrice").textContent = formatHUF(type.priceHuf);
   document.getElementById("passCash").checked = true;
+  document.getElementById("passConsent").checked = false;
   document.getElementById("passSuccess").style.display = "none";
   const btn = document.getElementById("passSubmit");
   btn.disabled = false;
-  btn.textContent = "Bérlet megrendelése →";
+  btn.textContent = PASS_LABEL;
   document.getElementById("modalOverlay").classList.add("open");
   document.body.style.overflow = "hidden";
 }
@@ -335,6 +350,10 @@ async function submitPass() {
   const value = id => document.getElementById(id).value.trim();
   if (!value("pName") || !value("pEmail")) {
     alert("Kérlek add meg a neved és email címed!");
+    return;
+  }
+  if (!document.getElementById("passConsent").checked) {
+    alert(BOOKING_ERRORS.no_consent);
     return;
   }
   const btn = document.getElementById("passSubmit");
@@ -348,6 +367,7 @@ async function submitPass() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         typeId: selectedPass.id, name: value("pName"), email: value("pEmail"), phone: value("pPhone"),
+        consent: true,
         payment: document.getElementById("passCard").checked ? "card" : "cash",
       }),
     });
@@ -358,7 +378,7 @@ async function submitPass() {
   }
   if (error) {
     btn.disabled = false;
-    btn.textContent = "Bérlet megrendelése →";
+    btn.textContent = PASS_LABEL;
     alert(BOOKING_ERRORS[error] || "Hiba történt. Kérlek próbáld újra!");
     return;
   }

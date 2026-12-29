@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
   <title>Bérletek – Énidőm Beával Pilates</title>
   <meta name="description" content="Vásárolj Pilates bérletet Benkő Beától. 1 alkalmas, 5 alkalmas és 10 alkalmas bérletek.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=6">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     .berlet-grid {
@@ -261,7 +261,7 @@
     <div class="berlet-card reveal">
       <div class="berlet-icon">💪</div>
       <div class="berlet-name">10 alkalmas</div>
-      <div class="berlet-desc">Hosszú távú elköteleződés — a legjobb ár-érték arány.</div>
+      <div class="berlet-desc">Hosszú távú elköteleződés — sokáig nem kell újat venned.</div>
       <div class="berlet-price">25 000 Ft</div>
       <div class="berlet-price-sub">2 500 Ft / alkalom</div>
       <ul class="berlet-features">
@@ -281,6 +281,7 @@
     <div>
       <h3>Hogyan működik a bérlet?</h3>
       <p>A bérletet online vagy a helyszínen fizetheted ki. Fizetés után emailben kapsz egy QR-kódot, ezt mutasd meg Beának az órán, és ő látja, hány alkalmad maradt. A bérlethez nincs lejárati idő, bármelyik helyszínen felhasználható.</p>
+      <p style="margin-top:10px">Meggondoltad magad? A weboldalon rendelt bérlettől 14 napon belül indoklás nélkül elállhatsz: <a href="elallas/" style="color: var(--sage-deep); text-decoration: underline;">Elállás a szerződéstől</a></p>
     </div>
   </div>
 
@@ -330,7 +331,10 @@
         </label>
       </div>
     </div>
-    <button class="form-submit" id="passSubmit" onclick="submitPass()">Bérlet megrendelése →</button>
+    <label class="form-legal form-check"><input type="checkbox" id="passConsent">
+      <span>Kérem, hogy a bérletet fizetés után rögtön használhassam. Tudom, hogy ha 14 napon belül elállok, a már felhasznált alkalmak árát ki kell fizetnem, és ha minden alkalmat felhasználtam, már nem állhatok el. <span class="req">*</span></span></label>
+    <p class="form-legal">A megrendeléssel elfogadod az <a href="aszf.html" target="_blank">ÁSZF-et</a>. Az adataidat az <a href="adatkezeles.html" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük.</p>
+    <button class="form-submit" id="passSubmit" onclick="submitPass()">Megrendelés fizetési kötelezettséggel →</button>
     <div class="success-box" id="passSuccess" role="status"></div>
   </div>
 </div>
@@ -341,7 +345,8 @@
     <span style="margin-top:6px;display:block">© 2026 · Minden jog fenntartva</span>
     <div style="margin-top: 15px;">
         <a href="aszf.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">ÁSZF</a>
-        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline;">Adatkezelési tájékoztató</a>
+        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">Adatkezelési tájékoztató</a>
+        <a href="elallas/" style="color: inherit; text-decoration: underline;">Elállás a szerződéstől</a>
     </div>
     <div style="margin-top: 20px; text-align: center;">
         <img src="kepek/stripe-badge.png" alt="Stripe Payment" style="height: 40px;">
@@ -349,6 +354,6 @@
   </div>
 </footer>
 
-<script src="script.js?v=5"></script>
+<script src="script.js?v=6"></script>
 </body>
 </html>

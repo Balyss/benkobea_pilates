@@ -622,6 +622,24 @@ final class Studio
         });
     }
 
+    /**
+     * Elállási nyilatkozat a weboldalról. Semmit nem módosít, csak továbbítja: az elszámolás az oktató dolga.
+     * known: van-e ezzel a címmel bérlet; csak ilyenkor megy elismervény, hogy idegen címre ne lehessen levelet küldetni.
+     */
+    public function withdraw(string $name, string $email, string $contract): void
+    {
+        [$name, $email] = $this->contact($name, $email);
+        $contract = $this->label($contract, 200);
+        $this->tx(function () use ($name, $email, $contract) {
+            $known = (bool) $this->one(
+                'SELECT p.id FROM passes p JOIN customers c ON c.id = p.customer_id WHERE c.email = ? LIMIT 1', [$email]
+            );
+            $this->tell('withdrawal', ['name' => $name, 'email' => $email, 'contract' => $contract,
+                'at' => $this->sql($this->now()), 'known' => $known]);
+            return [];
+        });
+    }
+
     /** Név, egyenleg, érvényesség a titkos kód alapján. */
     public function passInfo(string $token): array
     {

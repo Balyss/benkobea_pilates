@@ -10,6 +10,10 @@ jsonEndpoint(function () {
         ], array_values(array_filter(studio()->passTypes(), fn (array $t) => (bool) $t['active'])));
     }
     $in = jsonInput();
+    // A 14 napos elállási idő alatti használat kérése (45/2014. Korm. rendelet 13. §); a visszaigazoló levél is erre hivatkozik.
+    if (($in['consent'] ?? false) !== true) {
+        throw new RuleViolation('no_consent');
+    }
     if (studio()->recentBookings(inputText($in, 'email', 190) ?? '') >= 20) {
         throw new RuleViolation('too_many');
     }

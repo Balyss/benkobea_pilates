@@ -9,6 +9,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - `../api/orarend.php`, `../api/foglalas.php`: ezeket hívja a `script.js`.
 - `src/Letters.php`: a vendégeknek szóló levelek szövege (**tervezet**). `src/Outbox.php`: várólista (`emails` tábla). `lib/PHPMailer`: levélküldő könyvtár, 7.5.0 (LGPL 2.1).
 - `../lemondas/`: a visszaigazoló levél lemondó linkje ide visz.
+- `../elallas/`: elállás a weboldalon rendelt bérlettől. Az oldal gazdájának és a vendégnek levelet küld, a bérletet nem módosítja.
 - `../oktato/`: jelszavas oktatói oldal telefonra: ki foglalt, vendég felvétele és törlése, órák, heti órarend, helyszínek, bérletek módosítása. Nézete: `views/oktato.php`.
 
 ## Szabályok (munkafeltevések)
@@ -81,7 +82,7 @@ A `.github/workflows/proba.yml` feltölti az ágat a `proba` mappába, ha egy `c
 ### Élesítés
 
 0. Az online fizetés be van kötve, vagy a választása el van rejtve (`orarend.html`, `berlet.html`).
-1. Az `adatkezeles.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
+1. Az `adatkezeles.html` és az `aszf.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
 2. Az oktató ellenőrzi az órarendet az oktatói oldalon, és jóváhagyja a levelek szövegét. A `mail` részben a végleges küldő cím szerepel.
 3. phpMyAdmin, Exportálás: biztonsági mentés.
 4. phpMyAdmin, Importálás: `sql/probaadatok-torlese.sql`. **Csak élesítés előtt, mert minden foglalást és bérletet töröl.** Az órarend, a helyszínek és a bérletfajták megmaradnak.
