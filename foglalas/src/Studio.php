@@ -14,6 +14,9 @@ final class Studio
     /** A vendégek ennyi nappal előre látják az órákat, a mai naptól a két hét múlva ugyanezen napig. */
     private const VISIBLE_DAYS = 14;
 
+    /** Az adatkezelési tájékoztatóban vállalt megőrzési idő. A kettőt együtt kell módosítani. */
+    private const KEEP = '-1 year';
+
     private DateTimeZone $tz;
 
     /**
@@ -620,6 +623,64 @@ final class Studio
             $this->payBooking($b, $source, $providerRef);
             return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
         });
+    }
+
+    /**
+     * Véglegesen törli a lejárt megőrzési idejű vendégadatokat: a foglalást egy évvel az óra után, a bérletet egy évvel
+     * az utolsó mozgása után, ha már nem használható (elfogyott, lejárt vagy sosem fizették ki), és a foglalás és bérlet
+     * nélkül maradt vendéget. Használható bérlet sosem törlődik. Többször is futtatható.
+     */
+    public function purge(): array
+    {
+        $limit = $this->sql($this->now()->modify(self::KEEP));
+        $ids = fn (string $sql, array $params) => $this->run($sql, $params)->fetchAll(PDO::FETCH_COLUMN);
+        $count = ['bookings' => 0, 'passes' => 0, 'customers' => 0];
+
+        foreach ($ids('SELECT b.id FROM bookings b JOIN class_sessions s ON s.id = b.session_id WHERE s.starts_at < ? LIMIT 200', [$limit]) as $id) {
+            $this->tx(function () use ($id) {
+                $this->one('SELECT id FROM class_sessions WHERE id = (SELECT session_id FROM bookings WHERE id = ?) FOR UPDATE', [$id]);
+                // A bérlet egyenlege a mozgások összege, ezért a mozgás megmarad, csak a foglalástól válik el.
+                $this->run('UPDATE pass_ledger SET booking_id = NULL WHERE booking_id = ?', [$id]);
+                $this->forgetPayment('booking_id', (int) $id);
+                $this->run('DELETE FROM bookings WHERE id = ?', [$id]);
+                return [];
+            });
+            $count['bookings']++;
+        }
+
+        $dead = "p.created_at < ? AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.pass_id = p.id)
+                 AND NOT EXISTS (SELECT 1 FROM pass_ledger l WHERE l.pass_id = p.id AND l.created_at >= ?)
+                 AND (p.status = 'pending' OR p.valid_until < ?
+                      OR (SELECT COALESCE(SUM(l.delta), 0) FROM pass_ledger l WHERE l.pass_id = p.id) <= 0)";
+        $params = [$limit, $limit, substr($limit, 0, 10)];
+        foreach ($ids("SELECT p.id FROM passes p WHERE $dead LIMIT 200", $params) as $id) {
+            $count['passes'] += $this->tx(function () use ($id, $dead, $params) {
+                $this->one('SELECT id FROM passes WHERE id = ? FOR UPDATE', [$id]);
+                // A zár alatt újra megnézzük, mert közben módosíthatták vagy kifizethették.
+                if (!$this->one("SELECT p.id FROM passes p WHERE p.id = ? AND $dead FOR UPDATE", [$id, ...$params])) {
+                    return [0];
+                }
+                $this->run('DELETE FROM pass_ledger WHERE pass_id = ?', [$id]);
+                $this->forgetPayment('pass_id', (int) $id);
+                $this->run('DELETE FROM passes WHERE id = ?', [$id]);
+                return [1];
+            })[0];
+        }
+
+        $orphan = 'NOT EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = c.id) AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.customer_id = c.id)';
+        foreach ($ids("SELECT c.id FROM customers c WHERE $orphan LIMIT 200", []) as $id) {
+            $count['customers'] += $this->tx(
+                fn () => [$this->run("DELETE c FROM customers c WHERE c.id = ? AND $orphan", [$id])->rowCount()]
+            )[0];
+        }
+        return $count;
+    }
+
+    /** A kézi befizetés sora törlődik. Az online fizetésé név nélkül megmarad, mert a könyveléshez tovább kell. */
+    private function forgetPayment(string $column, int $id): void
+    {
+        $this->run("DELETE FROM payments WHERE $column = ? AND source = 'manual'", [$id]);
+        $this->run("UPDATE payments SET $column = NULL WHERE $column = ?", [$id]);
     }
 
     /**

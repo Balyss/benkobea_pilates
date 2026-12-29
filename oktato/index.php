@@ -225,5 +225,6 @@ if ($loggedIn && mailConfig()) {
 }
 require __DIR__ . '/../foglalas/views/oktato.php';
 if ($loggedIn) {
+    purgeOldData();
     sendQueuedMail();
 }

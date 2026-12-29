@@ -63,6 +63,12 @@ final class Outbox
         $this->run('UPDATE emails SET attempts = 0, next_try_at = ? WHERE last_error IS NOT NULL', [$this->time()]);
     }
 
+    /** Az egy évnél régebbi, el nem küldött levelek törlése. */
+    public function purge(): void
+    {
+        $this->run('DELETE FROM emails WHERE created_at < ?', [$this->time('-1 year')]);
+    }
+
     public function drop(int $id): void
     {
         $this->run('DELETE FROM emails WHERE id = ? AND last_error IS NOT NULL', [$id]);

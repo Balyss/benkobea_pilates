@@ -118,6 +118,19 @@ function sendQueuedMail(): void
     }
 }
 
+/** A lejárt megőrzési idejű vendégadatok törlése. A hibája nem érintheti az oldalt, csak a naplóba kerül. */
+function purgeOldData(): void
+{
+    try {
+        studio()->purge();
+        if (mailConfig()) {
+            (new Outbox(db()))->purge();
+        }
+    } catch (Throwable $e) {
+        error_log((string) $e);
+    }
+}
+
 /** A böngészőből érkező JSON kérés tartalma. */
 function jsonInput(): array
 {

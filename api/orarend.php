@@ -11,3 +11,4 @@ jsonEndpoint(fn () => array_map(fn (array $s) => [
     'priceHuf'    => (int) $s['price_huf'],
     'freeSpots'   => (int) $s['free_seats'],
 ], studio()->timetable()));
+purgeOldData(); // az órarendet naponta megnyitja valaki, így külön időzítés nem kell

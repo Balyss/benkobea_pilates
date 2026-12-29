@@ -295,6 +295,32 @@ $db->exec('RENAME TABLE emails TO emails_x');
 check('hiányzó emails tábla mellett is lehet foglalni', 'ok', code(fn () => $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1)));
 $db->exec('RENAME TABLE emails_x TO emails');
 
+// Megőrzési idő: egy év után törlődik, ami már nem kell
+$clockNow = new DateTimeImmutable('+2 years 12:00', $tz);
+$old = $s->addSession(2, $local('+2 years +1 day 18:00'), 60, 9, 2500)['id'];
+$live = paidPass(3);
+$used = paidPass(1);
+$s->book($old, key16(), 'Bérletes', 'berletes@example.com', 1, null, $live['token']);
+$s->book($old, key16(), 'Bérletes', 'berletes@example.com', 1, null, $used['token']);
+$gone = $s->book($old, key16(), 'Régi Rita', 'rita@example.com', 1);
+$s->markBookingPaid((int) $gone['id']);
+$net = $s->book($old, key16(), 'Régi Rita', 'rita@example.com', 1, null, null, null, 'card');
+$s->markBookingPaid((int) $net['id'], 'stripe', 'pi_regi');
+$pend = $s->orderPass(1, 'Régi Rita', 'rita@example.com');
+$count = fn (string $sql) => (int) $db->query("SELECT COUNT(*) FROM $sql")->fetchColumn();
+$clockNow = new DateTimeImmutable('+3 years 12:00', $tz);
+$s->purge();
+check('egy éven belüli foglalás megmarad', 4, $count("bookings WHERE session_id = $old"));
+$clockNow = new DateTimeImmutable('+3 years +3 days 12:00', $tz);
+$s->purge();
+check('egy év után a foglalás és a gazdátlan vendég törlődik', [0, 0], [$count("bookings WHERE session_id = $old"), $count("customers WHERE email = 'rita@example.com'")]);
+check('a használható bérlet és az egyenlege megmarad', 9, (int) $s->passInfo($live['token'])['balance']);
+check('az elfogyott és a ki nem fizetett bérlet törlődik', 0, $count("passes WHERE id IN ({$used['id']}, {$pend['id']})"));
+check('az online befizetés név nélkül megmarad, a kézi nem', [1, 0],
+    [$count("payments WHERE provider_ref = 'pi_regi' AND booking_id IS NULL"), $count("payments WHERE source = 'manual' AND booking_id IS NULL AND pass_id IS NULL")]);
+check('másodszorra nincs mit törölni', ['bookings' => 0, 'passes' => 0, 'customers' => 0], $s->purge());
+$clockNow = $realNow;
+
 // Versenyhelyzet: külön PHP folyamatok egyszerre
 check('30 egyidejű foglalás 5 helyre', ['full' => 25, 'ok' => 5], race(30, [session('+4 days', 5)]));
 $p5 = paidPass(3);

@@ -23,6 +23,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - **Az online fizetés még nincs bekötve.** Aki ezt választja, annál mindenhol „még nincs kifizetve” látszik. A bekötés a `markPassPaid($id, 'stripe', $azonosító)` / `markBookingPaid(...)` lépést hívja, és onnantól „Online fizetve” jelenik meg. **Élesíteni csak a bekötés után, vagy az online választás elrejtésével szabad.**
 - Bérlet a `berlet.html` oldalon rendelhető (`../api/berlet.php`). Fizetésig nem használható.
 
+- Megőrzés: `Studio::purge()` az óra után egy évvel véglegesen törli a foglalást, az elfogyott, lejárt vagy ki nem fizetett bérletet egy évvel az utolsó mozgása után. Az órarend és az oktatói oldal megnyitásakor fut. A használható bérlet nem törlődik. Az `adatkezeles.html` ugyanezt írja, a kettőt együtt kell módosítani.
 - Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
 - Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
 - A `berlet.html` ára és szövege nem az adatbázisból jön, külön kell átírni.
