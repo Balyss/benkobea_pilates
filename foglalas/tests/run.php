@@ -69,6 +69,11 @@ check('2 fő nem fér be 1 helyre', 'full', code(fn () => $s->book($id, key16(),
 check('1 fő még befér', 'ok', code(fn () => $s->book($id, key16(), 'B', 'b@example.com', 1)));
 $row = array_values(array_filter($s->timetable(), fn ($r) => (int) $r['id'] === $id))[0];
 check('órarend 0 szabad helyet mutat', 0, (int) $row['free_seats']);
+$in = session('+14 days 23:58', 5);
+$out = session('+15 days 00:00', 5);
+$visible = array_map('intval', array_column($s->timetable(), 'id'));
+check('a két hét múlva lévő nap még látszik', true, in_array($in, $visible, true));
+check('ami azután van, nem látszik', false, in_array($out, $visible, true));
 check('4 fő túl sok', 'bad_seats', code(fn () => $s->book($id, key16(), 'B', 'b@example.com', 4)));
 check('hibás email', 'bad_contact', code(fn () => $s->book($id, key16(), 'B', 'nem-email', 1)));
 $past = session('-1 hour', 5);

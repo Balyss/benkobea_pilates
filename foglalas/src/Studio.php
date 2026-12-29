@@ -11,6 +11,9 @@ require_once __DIR__ . '/RuleViolation.php';
  */
 final class Studio
 {
+    /** A vendégek ennyi nappal előre látják az órákat, a mai naptól a két hét múlva ugyanezen napig. */
+    private const VISIBLE_DAYS = 14;
+
     private DateTimeZone $tz;
 
     /**
@@ -54,7 +57,7 @@ final class Studio
         return $created;
     }
 
-    /** Közelgő órák a szabad helyek számával. */
+    /** A vendégeknek látszó közelgő órák a szabad helyek számával. Az oktatói lista nem ebből készül. */
     public function timetable(): array
     {
         return $this->run(
@@ -63,10 +66,10 @@ final class Studio
              FROM class_sessions s
              JOIN locations l ON l.id = s.location_id
              LEFT JOIN bookings b ON b.session_id = s.id AND b.status = 'confirmed'
-             WHERE s.status = 'open' AND s.starts_at > ?
+             WHERE s.status = 'open' AND s.starts_at > ? AND s.starts_at < ?
              GROUP BY s.id, l.name, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity
              ORDER BY s.starts_at",
-            [$this->sql($this->now())]
+            [$this->sql($this->now()), $this->sql($this->now()->modify('midnight +' . (self::VISIBLE_DAYS + 1) . ' days'))]
         )->fetchAll();
     }
 
