@@ -72,11 +72,12 @@ final class Studio
 
     /**
      * Foglalás. $requestKey: az űrlap megnyitásakor generált egyedi azonosító.
-     * $passToken megadásakor bérletből von le, különben helyszíni fizetés.
+     * $passToken megadásakor bérletből von le. Különben $method: hogyan szeretne fizetni a vendég,
+     * cash = a helyszínen, card = online. Fizetettnek egyik sem számít, amíg a markBookingPaid nem fut le.
      */
     public function book(
         int $sessionId, string $requestKey, string $name, string $email, int $seats,
-        ?string $phone = null, ?string $passToken = null, ?string $note = null,
+        ?string $phone = null, ?string $passToken = null, ?string $note = null, string $method = 'cash',
     ): array {
         [$name, $email] = $this->contact($name, $email);
         if ($seats < 1 || $seats > $this->maxSeats) {
@@ -85,7 +86,7 @@ final class Studio
         if (!preg_match('/^[A-Za-z0-9-]{16,36}$/', $requestKey)) {
             throw new RuleViolation('bad_request_key');
         }
-        return $this->tx(function () use ($sessionId, $requestKey, $name, $email, $seats, $phone, $passToken, $note) {
+        return $this->tx(function () use ($sessionId, $requestKey, $name, $email, $seats, $phone, $passToken, $note, $method) {
             // Ez a zár állítja sorba az ugyanarra az órára érkező foglalásokat.
             $session = $this->one('SELECT * FROM class_sessions WHERE id = ? FOR UPDATE', [$sessionId]);
             if (!$session) {
@@ -132,7 +133,7 @@ final class Studio
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $sessionId, $this->customer($name, $email, $phone), $name, $phone, $seats,
-                    $passId ? 'pass' : 'cash', $passId, $passId ? 0 : $seats * (int) $session['price_huf'],
+                    $passId ? 'pass' : $method, $passId, $passId ? 0 : $seats * (int) $session['price_huf'],
                     $passId ? 'paid' : 'unpaid', $requestKey, bin2hex(random_bytes(16)), $note, $now,
                 ]
             );
@@ -354,12 +355,14 @@ final class Studio
         });
     }
 
-    /** Hány foglalás készült ezzel az email címmel az elmúlt napban. */
+    /** Hány foglalás és bérletigény készült ezzel az email címmel az elmúlt napban. */
     public function recentBookings(string $email): int
     {
         return (int) $this->run(
-            'SELECT COUNT(*) FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE c.email = ? AND b.created_at > ?',
-            [strtolower(trim($email)), $this->sql($this->now()->modify('-1 day'))]
+            'SELECT (SELECT COUNT(*) FROM bookings WHERE customer_id = c.id AND created_at > ?)
+                  + (SELECT COUNT(*) FROM passes WHERE customer_id = c.id AND created_at > ?)
+             FROM customers c WHERE c.email = ?',
+            [...array_fill(0, 2, $this->sql($this->now()->modify('-1 day'))), strtolower(trim($email))]
         )->fetchColumn();
     }
 
@@ -373,7 +376,7 @@ final class Studio
     private function bookingDetails(int $id): array
     {
         $b = $this->one(
-            'SELECT b.*, c.email, s.starts_at, s.duration_min, l.name AS location, l.address,
+            'SELECT b.*, (SELECT source FROM payments WHERE booking_id = b.id) AS paid_by, c.email, s.starts_at, s.duration_min, l.name AS location, l.address,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = b.pass_id) AS pass_balance
              FROM bookings b
              JOIN customers c ON c.id = b.customer_id
@@ -504,24 +507,33 @@ final class Studio
         return $v !== '' && mb_strlen($v) <= $max ? $v : throw new RuleViolation('bad_value');
     }
 
-    /** Bérletigény. Csak markPassPaid után lesz használható. */
-    public function orderPass(int $passTypeId, string $name, string $email, ?string $phone = null): array
+    /**
+     * Bérletigény. Csak markPassPaid után lesz használható. $method: cash = a helyszínen, card = online
+     * szeretne fizetni. $byGuest: a vendég rendelte a weboldalon, ezért levelet kap róla.
+     */
+    public function orderPass(
+        int $passTypeId, string $name, string $email, ?string $phone = null, string $method = 'cash', bool $byGuest = false,
+    ): array
     {
         [$name, $email] = $this->contact($name, $email);
-        return $this->tx(function () use ($passTypeId, $name, $email, $phone) {
+        return $this->tx(function () use ($passTypeId, $name, $email, $phone, $method, $byGuest) {
             $type = $this->one('SELECT * FROM pass_types WHERE id = ? AND active = 1 FOR UPDATE', [$passTypeId]);
             if (!$type) {
                 throw new RuleViolation('no_pass_type');
             }
             $this->run(
-                'INSERT INTO passes (customer_id, pass_type_id, token, credits, price_huf, validity_days, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO passes (customer_id, pass_type_id, token, credits, price_huf, validity_days, created_at, method)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $this->customer($name, $email, $phone), $passTypeId, bin2hex(random_bytes(16)),
-                    $type['credits'], $type['price_huf'], $type['validity_days'], $this->sql($this->now()),
+                    $type['credits'], $type['price_huf'], $type['validity_days'], $this->sql($this->now()), $method,
                 ]
             );
-            return $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [(int) $this->db->lastInsertId()]);
+            $pass = $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [(int) $this->db->lastInsertId()]);
+            if ($byGuest) {
+                $this->tell('pass_ordered', $this->passInfo($pass['token']));
+            }
+            return $pass;
         });
     }
 
@@ -612,7 +624,8 @@ final class Studio
     {
         $p = $this->one(
             'SELECT p.id, p.customer_id, p.token, p.status, p.valid_until, p.credits, p.price_huf, c.name, c.email,
-                    (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance
+                    (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
+                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
              FROM passes p JOIN customers c ON c.id = p.customer_id WHERE p.token = ?',
             [$token]
         );
@@ -631,7 +644,7 @@ final class Studio
         return $pass + [
             'expired' => $pass['valid_until'] !== null && $pass['valid_until'] < $today,
             'bookings' => $this->run(
-                "SELECT b.*, 1 AS today, s.starts_at, l.name AS location
+                "SELECT b.*, (SELECT source FROM payments WHERE booking_id = b.id) AS paid_by, 1 AS today, s.starts_at, l.name AS location
                  FROM bookings b
                  JOIN class_sessions s ON s.id = b.session_id
                  JOIN locations l ON l.id = s.location_id
@@ -738,7 +751,7 @@ final class Studio
             $sessions[$s['id']] = $s + ['taken' => 0, 'bookings' => []];
         }
         foreach ($this->run(
-            "SELECT b.*, c.email FROM bookings b
+            "SELECT b.*, (SELECT source FROM payments WHERE booking_id = b.id) AS paid_by, c.email FROM bookings b
              JOIN customers c ON c.id = b.customer_id
              JOIN class_sessions s ON s.id = b.session_id
              WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due' OR s.status = 'cancelled')
@@ -768,7 +781,8 @@ final class Studio
     {
         return $this->run(
             'SELECT p.id, p.token, p.status, p.valid_until, p.credits, p.price_huf, t.name AS type, c.name, c.email,
-                    (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance
+                    (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
+                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
              FROM passes p
              JOIN customers c ON c.id = p.customer_id
              JOIN pass_types t ON t.id = p.pass_type_id

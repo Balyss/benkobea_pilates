@@ -17,7 +17,9 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Bérletnél a **foglalás** vonja le az alkalmat, fejenként egyet. A QR-kód beolvasásakor ezért a már lefoglalt vendégnél nincs mit levonni.
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).
 - Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. Üres `validity_days` = nem jár le.
-- Az online fizetés majd ugyanazt a `markPassPaid` / `markBookingPaid` lépést hívja.
+- Fizetési mód: `method` (cash = helyben, card = online) azt mondja meg, mit választott a vendég. Hogy mivel fizetett, azt a `payments.source` mutatja: `manual` = helyben, az oktató jelölte; minden más (pl. `stripe`) = online.
+- **Az online fizetés még nincs bekötve.** Aki ezt választja, annál mindenhol „még nincs kifizetve” látszik. A bekötés a `markPassPaid($id, 'stripe', $azonosító)` / `markBookingPaid(...)` lépést hívja, és onnantól „Online fizetve” jelenik meg. **Élesíteni csak a bekötés után, vagy az online választás elrejtésével szabad.**
+- Bérlet a `berlet.html` oldalon rendelhető (`../api/berlet.php`). Fizetésig nem használható.
 
 - Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
 - Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
@@ -64,7 +66,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 1. PHP 8.0 vagy újabb a Rackhoston.
 2. GitHubon a `foglalas-alapok` ág letöltése ZIP-ben, kicsomagolás.
-3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `foglalas/sql/2-emailek.sql` és `foglalas/sql/3-megjelenes.sql`.
+3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `2-emailek.sql`, `3-megjelenes.sql` és `4-fizetesi-mod.sql`.
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
@@ -73,6 +75,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 ### Élesítés
 
+0. Az online fizetés be van kötve, vagy a választása el van rejtve (`orarend.html`, `berlet.html`).
 1. Az `adatkezeles.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
 2. Az oktató ellenőrzi az órarendet az oktatói oldalon, és jóváhagyja a levelek szövegét. A `mail` részben a végleges küldő cím szerepel.
 3. phpMyAdmin, Exportálás: biztonsági mentés.
@@ -88,5 +91,5 @@ Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin
 
 ## Teszt
 
-Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` betöltése, majd
+Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` + `4-fizetesi-mod.sql` betöltése, majd
 `TEST_DSN='mysql:host=...;dbname=...;charset=utf8mb4' TEST_USER=... TEST_PASSWORD=... php foglalas/tests/run.php`

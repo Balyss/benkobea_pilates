@@ -217,7 +217,7 @@ $mb = $m->book($ms, $k, 'Kovács Anna', 'anna@example.com', 2);
 $m->book($ms, $k, 'Kovács Anna', 'anna@example.com', 2);
 $got = $take();
 check('dupla küldésből egy visszaigazolás', 1, count($got));
-check('visszaigazolás tartalma', [], $has($got[0], 'Kedves Kovács Anna!', ' 18:00 (60 perc)', 'Pilates Nyírpazony', 'Vasvári Pál u. 32.', '2 fő', '5 000 Ft, a helyszínen', "https://pelda.hu/proba/lemondas/?k={$mb['cancel_token']}"));
+check('visszaigazolás tartalma', [], $has($got[0], 'Kedves Kovács Anna!', ' 18:00 (60 perc)', 'Pilates Nyírpazony', 'Vasvári Pál u. 32.', '2 fő', '5 000 Ft, a helyszínen készpénzben', "https://pelda.hu/proba/lemondas/?k={$mb['cancel_token']}"));
 check('a visszaigazolásban a foglalás QR-kódja van', true, str_contains($got[0]['html'], base64_encode(Qr::png("https://pelda.hu/proba/oktato/?foglalas={$mb['cancel_token']}"))));
 check('elküldés után üres a várólista', 0, (int) $scalar('SELECT COUNT(*) FROM emails'));
 check('sikertelen foglalásról nincs levél', ['full', 0], [code(fn () => $m->book($ms, key16(), 'B', 'b@example.com', 3)), count($take())]);
@@ -241,9 +241,29 @@ check('fizetetlen bérletről nincs levél', 0, count($take()));
 $m->markPassPaid((int) $mp['id']);
 $m->markPassPaid((int) $mp['id']);
 $got = $take();
-check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve', 'nem jár le', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
+check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve a helyszínen', 'nem jár le', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
 preg_match('#src="data:image/png;base64,([^"]+)"#', $got[0]['html'], $img);
 check('a levélben QR-kép van az oktatói oldal címével', base64_encode(Qr::png("https://pelda.hu/proba/oktato/?berlet={$mp['token']}")), $img[1] ?? '');
+// Fizetési mód: a választás még nem fizetés
+$cs = $m->addSession(2, $local('+8 days 18:00'), 60, 9, 2500)['id'];
+$on = $m->book($cs, key16(), 'Online Ottó', 'otto@example.com', 1, null, null, null, 'card');
+check('online választás: nincs fizetettnek jelölve, a levél is ezt írja', ['card', 'unpaid', []],
+    [$on['method'], $on['payment_status'], $has($take()[0], '2 500 Ft, online fizetés, még nincs kifizetve')]);
+$m->markBookingPaid((int) $on['id'], 'stripe', 'pi_1');
+$cash = $m->book($cs, key16(), 'Helyi Hédi', 'hedi@example.com', 1);
+$m->markBookingPaid((int) $cash['id']);
+check('az oktatói lista mutatja, ki mivel fizetett', ['Helyi Hédi' => 'manual', 'Online Ottó' => 'stripe'],
+    array_column($find($cs)['bookings'], 'paid_by', 'name'));
+check('a beolvasott foglalásnál is látszik', 'stripe', $m->bookingInfo($on['cancel_token'])['paid_by']);
+$take();
+$op = $m->orderPass(2, 'Online Ottó', 'otto@example.com', null, 'card', true);
+$got = $take();
+check('weboldalon rendelt bérlet: egy levél, nincs kifizetve', [1, []], [count($got), $has($got[0], 'online fizetés, még nincs kifizetve')]);
+check('rendelt bérlet: választott mód, még nem használható', ['card', null, 'pending', 0],
+    [($i = $m->passInfo($op['token']))['method'], $i['paid_by'], $i['status'], (int) $i['balance']]);
+$m->markPassPaid((int) $op['id'], 'stripe', 'pi_2');
+check('online fizetett bérlet levele', [], $has($take()[0], 'fizetve online'));
+check('a napi korlátba a bérletigény is beleszámít', 2, $m->recentBookings('otto@example.com'));
 $lateId = $m->addSession(2, $local('+10 hours'), 60, 4, 2500)['id'];
 $lb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1, null, $mp['token']);
 check('24 órán belüli foglalás levele', [], $has($take()[0], 'még 9 alkalom maradt', 'kevesebb mint 24 óra'));

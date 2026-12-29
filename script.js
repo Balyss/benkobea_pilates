@@ -216,7 +216,8 @@ async function submitBooking() {
   const email        = document.getElementById("fEmail").value.trim();
   const participants = parseInt(document.getElementById("fParticipants").value);
   const usePass      = document.getElementById("paymentPassRadio").checked;
-  const paymentMethod = usePass ? "Bérlet" : "Helyszínen készpénz";
+  const useCard      = document.getElementById("paymentCard").checked;
+  const paymentMethod = usePass ? "Bérlet" : useCard ? "Online fizetés (még nincs kifizetve)" : "Helyben fizetés (készpénz)";
 
   if (!name || !email) {
     alert("Kérlek add meg a neved és email címed!");
@@ -256,6 +257,7 @@ async function submitBooking() {
         phone: document.getElementById("fPhone").value.trim(),
         note:  document.getElementById("fNote").value.trim(),
         passToken: usePass ? PASS_TOKEN : null,
+        payment: useCard ? "card" : "cash",
       }),
     });
     result = await res.json();
@@ -291,6 +293,82 @@ async function submitBooking() {
   } catch (err) {
     console.error(err);
   }
+}
+
+
+/* ====================================================
+   5/B. BÉRLET RENDELÉSE (berlet.html)
+   A gombok csak akkor jelennek meg, ha a bérletfajta árulható az adatbázisban.
+   ==================================================== */
+
+let selectedPass = null;
+
+async function initPasses() {
+  const res = await fetch("api/berlet.php");
+  if (!res.ok) throw new Error("Bérlet hiba: " + res.status);
+  const types = await res.json();
+  document.querySelectorAll("[data-credits]").forEach(slot => {
+    const type = types.find(t => t.credits === Number(slot.dataset.credits));
+    if (!type) return;
+    const btn = document.createElement("button");
+    btn.className = "berlet-btn";
+    btn.textContent = "Megveszem →";
+    btn.onclick = () => openPassModal(type);
+    slot.replaceWith(btn);
+  });
+}
+
+if (document.querySelector("[data-credits]")) initPasses().catch(err => console.error(err));
+
+function openPassModal(type) {
+  selectedPass = type;
+  document.getElementById("passName").textContent = `${type.credits} alkalmas bérlet`;
+  document.getElementById("passPrice").textContent = formatHUF(type.priceHuf);
+  document.getElementById("passCash").checked = true;
+  document.getElementById("passSuccess").style.display = "none";
+  const btn = document.getElementById("passSubmit");
+  btn.disabled = false;
+  btn.textContent = "Bérlet megrendelése →";
+  document.getElementById("modalOverlay").classList.add("open");
+  document.body.style.overflow = "hidden";
+}
+
+async function submitPass() {
+  const value = id => document.getElementById(id).value.trim();
+  if (!value("pName") || !value("pEmail")) {
+    alert("Kérlek add meg a neved és email címed!");
+    return;
+  }
+  const btn = document.getElementById("passSubmit");
+  btn.disabled = true;
+  btn.textContent = "Küldés...";
+  let error = "server";
+  let result = {};
+  try {
+    const res = await fetch("api/berlet.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        typeId: selectedPass.id, name: value("pName"), email: value("pEmail"), phone: value("pPhone"),
+        payment: document.getElementById("passCard").checked ? "card" : "cash",
+      }),
+    });
+    result = await res.json();
+    error = res.ok ? null : result.error;
+  } catch (err) {
+    console.error("Bérlet hiba:", err);
+  }
+  if (error) {
+    btn.disabled = false;
+    btn.textContent = "Bérlet megrendelése →";
+    alert(BOOKING_ERRORS[error] || "Hiba történt. Kérlek próbáld újra!");
+    return;
+  }
+  btn.textContent = "Elküldve ✓";
+  const box = document.getElementById("passSuccess");
+  box.textContent = "✓ Köszönjük, megkaptuk a rendelésedet! A bérletet fizetés után használhatod."
+    + (result.email ? " A részleteket emailben küldjük." : "");
+  box.style.display = "block";
 }
 
 

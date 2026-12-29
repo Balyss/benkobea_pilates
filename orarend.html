@@ -104,7 +104,11 @@
       <div class="payment-options">
         <label class="payment-option">
           <input type="radio" name="payment" id="paymentCash" value="cash" checked>
-          <span class="payment-label">💵 Helyszínen készpénz</span>
+          <span class="payment-label">💵 Helyben fizetés (készpénz)</span>
+        </label>
+        <label class="payment-option">
+          <input type="radio" name="payment" id="paymentCard" value="card">
+          <span class="payment-label">💳 Online fizetés (bankkártya)</span>
         </label>
         <label class="payment-option" id="paymentPass" style="display:none">
           <input type="radio" name="payment" id="paymentPassRadio" value="pass">
@@ -141,6 +145,6 @@
   </div>
 </footer>
 
-<script src="script.js?v=3"></script>
+<script src="script.js?v=4"></script>
 </body>
 </html>

@@ -84,7 +84,7 @@ function perform(string $action, int $id): string
     switch ($action) {
         case 'booking_paid':
             $s->markBookingPaid($id);
-            return 'Fizetettnek jelölve.';
+            return 'Rögzítve: helyben fizetett.';
         case 'booking_in':
             $b = $s->checkIn($id, isset($_POST['paid']));
             return "Rendben, {$b['name']} megjött." . ($b['payment_status'] === 'paid' ? ' A foglalás ki van fizetve.' : ' Még nem fizetett!');
@@ -126,7 +126,7 @@ function perform(string $action, int $id): string
             return 'Bérletfajta mentve.';
         case 'pass_new':
             $s->orderPass($num('type'), $text('name'), $text('email'), $text('phone') ?: null);
-            return 'Bérlet felvéve. Fizetés után jelöld fizetettnek.';
+            return 'Bérlet felvéve. Fizetés után koppints a Helyben kifizette gombra.';
         case 'pass_paid':
             $s->markPassPaid($id);
             return 'A bérlet fizetve, használható.' . ($mail ? ' A vendég emailben megkapja a foglalási linkjét.' : '');

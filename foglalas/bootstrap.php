@@ -52,6 +52,8 @@ function queueLetter(string $event, array $data): void
     $outbox->add($letters->forEvent($event, $data));
     if ($event === 'cancelled_by_guest') {
         $outbox->add($letters->cancelNotice($data, $mail['notify']));
+    } elseif ($event === 'pass_ordered') {
+        $outbox->add($letters->orderNotice($data, $mail['notify']));
     }
 }
 
@@ -108,6 +110,22 @@ function sendQueuedMail(): void
     } catch (Throwable $e) {
         error_log((string) $e);
     }
+}
+
+/** A böngészőből érkező JSON kérés tartalma. */
+function jsonInput(): array
+{
+    // A JSON típus kötelező: így idegen oldal egyszerű űrlapja nem tud ide küldeni.
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) {
+        throw new RuleViolation('bad_request');
+    }
+    $in = json_decode((string) file_get_contents('php://input', length: 10_000), true);
+    return is_array($in) ? $in : throw new RuleViolation('bad_request');
+}
+
+function inputText(array $in, string $key, int $max): ?string
+{
+    return is_string($in[$key] ?? null) && trim($in[$key]) !== '' ? mb_substr(trim($in[$key]), 0, $max) : null;
 }
 
 /** JSON végpont: a várható hibákból kód lesz, a váratlanokból csak naplóbejegyzés. */
