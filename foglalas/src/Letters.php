@@ -129,6 +129,17 @@ final class Letters
         return ['Név' => $w['name'], 'Email' => $w['email'], 'Szerződés' => $w['contract'], 'Elküldve' => self::when($w['at'])];
     }
 
+    /** Jelzés az oldal gazdájának egy weboldalon leadott foglalásról. */
+    public function bookingNotice(array $b, string $to): array
+    {
+        return $this->render($to, "Új foglalás: {$b['name']}, " . self::when($b['starts_at']), 'Szia!',
+            ['Egy vendég foglalt a weboldalon.'],
+            ['Vendég' => $b['name'], 'Email' => $b['email']] + ($b['phone'] ? ['Telefon' => $b['phone']] : []) + $this->classRows($b) + self::seats($b)
+                + ['Fizetés' => $b['method'] === 'pass' ? 'bérletből' : self::payment($b, $b['payment_status'] === 'paid')]
+                + ($b['note'] ? ['Megjegyzés' => $b['note']] : []),
+            [], null);
+    }
+
     /** Rövid jelzés az oldal gazdájának, mert online lemondáskor más nem szól neki. */
     public function cancelNotice(array $b, string $to): array
     {

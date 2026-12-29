@@ -19,6 +19,7 @@ jsonEndpoint(function () {
         inputText($in, 'passToken', 32),
         inputText($in, 'note', 500),
         ($in['payment'] ?? '') === 'card' ? 'card' : 'cash',
+        true,
     );
     return ['id' => (int) $b['id'], 'method' => $b['method'], 'email' => mailConfig() !== null];
 });

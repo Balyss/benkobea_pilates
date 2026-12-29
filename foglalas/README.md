@@ -49,7 +49,7 @@ Levél megy: foglaláskor, lemondáskor (a vendégnek és a `notify` címre), ha
 - A küldő egy rackhostos postafiók: `smtp.rackhost.hu`, 465. A domainnél be kell kapcsolni a DKIM-et (Emailek, Részletek, Beállítások, Haladó), különben a Gmail visszautasíthatja a leveleket. A küldést az oktatói oldalon a Beállítások, Próbalevél küldése gomb ellenőrzi.
 - Gmailről csak a `smtp.gmail.com` címen, alkalmazásjelszóval lehet küldeni. Nem ellenőrzött, hogy a tárhelyről elérhető-e.
 - Egy email címmel naponta legfeljebb 20 foglalás küldhető az űrlapról.
-- A foglalásról az oldal gazdája továbbra is az EmailJS-en át kap értesítőt.
+- A weboldalon leadott foglalásról, bérletrendelésről, lemondásról és elállásról a `notify` cím is kap értesítőt. Az oktató által felvett vendégről nem.
 
 ## Adatbázis: MySQL vagy Supabase
 

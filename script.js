@@ -210,26 +210,14 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal()
 
 
 /* ====================================================
-   5. EMAIL KÜLDÉS + FOGLALÁS MENTÉSE
+   5. FOGLALÁS MENTÉSE
    ==================================================== */
-
-const EMAILJS_SERVICE_ID  = "service_jvwyshj";
-const EMAILJS_TEMPLATE_ID = "template_hxxoxsj";
-const EMAILJS_PUBLIC_KEY  = "NzZH14UcrzzI98jCD";
-
-(function() {
-  const script = document.createElement("script");
-  script.src = "https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js";
-  script.onload = () => emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
-  document.head.appendChild(script);
-})();
 
 async function submitBooking() {
   const name         = document.getElementById("fName").value.trim();
   const email        = document.getElementById("fEmail").value.trim();
   const usePass      = document.getElementById("paymentPassRadio").checked;
   const useCard      = document.getElementById("paymentCard").checked;
-  const paymentMethod = usePass ? "Bérlet" : useCard ? "Online fizetés (még nincs kifizetve)" : "Helyben fizetés (készpénz)";
 
   if (!name || !email) {
     alert("Kérlek add meg a neved és email címed!");
@@ -245,18 +233,6 @@ async function submitBooking() {
   const btn = document.getElementById("submitBtn");
   btn.disabled = true;
   btn.textContent = "Küldés...";
-
-  const params = {
-    from_name:       name,
-    from_email:      email,
-    phone:           document.getElementById("fPhone").value.trim() || "—",
-    session_name:    selectedSession.location,
-    session_details: document.getElementById("modalSessionDetails").textContent,
-    participants:    1,
-    payment_method:  paymentMethod,
-    note:            document.getElementById("fNote").value.trim() || "—",
-    to_email:        "balazsibalint2020@gmail.com",
-  };
 
   let result;
   try {
@@ -287,18 +263,12 @@ async function submitBooking() {
     return;
   }
 
-  // A foglalás már mentve van; innen az értesítő hibája nem érinti.
   if (result.email) {
     document.getElementById("successBox").textContent =
       "✓ Köszönjük, a helyed le van foglalva! A visszaigazolást emailben küldjük. Ha pár percen belül nem látod, nézd meg a levélszemét mappát is.";
   }
   document.getElementById("successBox").style.display = "block";
   btn.textContent = "Elküldve ✓";
-  try {
-    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params);
-  } catch (err) {
-    console.error("EmailJS hiba:", err);
-  }
   try {
     await loadSessions();
     renderSessions();

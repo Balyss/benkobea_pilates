@@ -285,6 +285,9 @@ check('elállás elismervénye a tartalommal és az időponttal', [], $has($take
 check('elállás hibás címmel', 'bad_contact', code(fn () => $m->withdraw('Dóra', 'nem-cim', 'bérlet')));
 check('elállás a szerződés megnevezése nélkül', 'bad_value', code(fn () => $m->withdraw('Dóra', 'dora@example.com', ' ')));
 
+$notice = $letters->bookingNotice($m->bookingInfo($on['cancel_token']), 'info@example.com');
+check('foglalási értesítő az oldal gazdájának', ['info@example.com', []], [$notice['to'], $has($notice, 'Online Ottó', 'otto@example.com', '2 500 Ft')]);
+
 $fail = fn () => throw new RuntimeException('SMTP hiba');
 $fb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1);
 $outbox->flush($fail);

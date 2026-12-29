@@ -79,11 +79,13 @@ final class Studio
     /**
      * Foglalás. $requestKey: az űrlap megnyitásakor generált egyedi azonosító.
      * $passToken megadásakor bérletből von le. Különben $method: hogyan szeretne fizetni a vendég,
+     * $byGuest: a vendég foglalt a weboldalon, ezért az oldal gazdája is értesítőt kap.
      * cash = a helyszínen, card = online. Fizetettnek egyik sem számít, amíg a markBookingPaid nem fut le.
      */
     public function book(
         int $sessionId, string $requestKey, string $name, string $email, int $seats,
         ?string $phone = null, ?string $passToken = null, ?string $note = null, string $method = 'cash',
+        bool $byGuest = false,
     ): array {
         [$name, $email] = $this->contact($name, $email);
         if ($seats < 1 || $seats > $this->maxSeats) {
@@ -92,7 +94,7 @@ final class Studio
         if (!preg_match('/^[A-Za-z0-9-]{16,36}$/', $requestKey)) {
             throw new RuleViolation('bad_request_key');
         }
-        return $this->tx(function () use ($sessionId, $requestKey, $name, $email, $seats, $phone, $passToken, $note, $method) {
+        return $this->tx(function () use ($sessionId, $requestKey, $name, $email, $seats, $phone, $passToken, $note, $method, $byGuest) {
             // Ez a zár állítja sorba az ugyanarra az órára érkező foglalásokat.
             $session = $this->one('SELECT * FROM class_sessions WHERE id = ? FOR UPDATE', [$sessionId]);
             if (!$session) {
@@ -147,7 +149,7 @@ final class Studio
             if ($passId) {
                 $this->ledger($passId, $id, -$seats, 'booking');
             }
-            $this->tellBooking('booked', $id);
+            $this->tellBooking('booked', $id, ['by_guest' => $byGuest]);
             return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$id]);
         });
     }

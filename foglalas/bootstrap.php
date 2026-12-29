@@ -58,6 +58,8 @@ function queueLetter(string $event, array $data): void
     $outbox->add($letters->forEvent($event, $data));
     if ($event === 'cancelled_by_guest') {
         $outbox->add($letters->cancelNotice($data, $mail['notify']));
+    } elseif ($event === 'booked' && $data['by_guest']) {
+        $outbox->add($letters->bookingNotice($data, $mail['notify']));
     } elseif ($event === 'pass_ordered') {
         $outbox->add($letters->orderNotice($data, $mail['notify']));
     }
