@@ -1,3 +1,4 @@
 2026-12-29 1: egy foglalás egy főre szól
 2026-12-29 2: a vendégek két hétre előre látják az órákat
 2026-12-29 3: ÁSZF, adatkezelési tájékoztató, elállás a szerződéstől
+2026-12-29 4: az üzemeltető adatai az adatkezelési tájékoztatóban
