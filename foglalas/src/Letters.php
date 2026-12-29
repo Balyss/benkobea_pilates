@@ -82,11 +82,15 @@ final class Letters
             ['Köszönjük, a bérleted fizetve van, máris használhatod!'],
             [
                 'Bérlet' => $p['credits'] . ' alkalom',
+                'Még felhasználható' => $p['balance'] . ' alkalom',
                 'Ár' => self::huf($p['price_huf']) . ', fizetve',
                 'Érvényes' => $p['valid_until'] ? self::day($p['valid_until']) . '-ig' : 'nem jár le',
             ],
-            ['A gombbal megnyíló órarenden a bérletedből tudsz foglalni. Ez a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
-            ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend.html#berlet={$p['token']}"]);
+            ['Az órán mutasd meg a QR-kódot a telefonodon, és az oktató látja a bérletedet. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk.',
+                'A gombbal megnyíló órarenden előre is foglalhatsz a bérletedből. Ilyenkor az alkalmat a foglaláskor vonjuk le, az órán már nem.',
+                'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
+            ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend.html#berlet={$p['token']}"],
+            "{$this->baseUrl}/oktato/?berlet={$p['token']}");
     }
 
     /** Rövid jelzés az oldal gazdájának, mert online lemondáskor más nem szól neki. */
@@ -124,15 +128,18 @@ final class Letters
 
     private function timetable(): array { return ['Órarend megnyitása', "{$this->baseUrl}/orarend.html"]; }
 
-    private function letter(array $d, string $subject, array $intro, array $rows, array $outro, array $button): array
+    private function letter(array $d, string $subject, array $intro, array $rows, array $outro, array $button, ?string $qr = null): array
     {
         // A nevet bárki beírhatja más email címéhez, ezért csak névnek látszó szöveg kerülhet a levélbe.
         $isName = mb_strlen($d['name']) <= 60 && preg_match('/^[\p{L}\'-]+\.?( [\p{L}\'-]+\.?)*$/u', $d['name']);
-        return $this->render($d['email'], $subject, $isName ? "Kedves {$d['name']}!" : 'Szia!', $intro, $rows, $outro, $button);
+        return $this->render($d['email'], $subject, $isName ? "Kedves {$d['name']}!" : 'Szia!', $intro, $rows, $outro, $button, $qr);
     }
 
-    /** @param ?array{string, string} $button felirat és cím */
-    private function render(string $to, string $subject, string $greeting, array $intro, array $rows, array $outro, ?array $button): array
+    /**
+     * @param ?array{string, string} $button felirat és cím
+     * @param ?string $qr a QR-kódba kerülő cím
+     */
+    private function render(string $to, string $subject, string $greeting, array $intro, array $rows, array $outro, ?array $button, ?string $qr = null): array
     {
         $e = fn (mixed $v) => htmlspecialchars((string) $v, ENT_QUOTES);
         $text = "$greeting\n\n" . implode("\n\n", $intro) . "\n\n";
@@ -144,6 +151,10 @@ final class Letters
                 . '</td><td style="padding:6px 0;font-weight:bold">' . $e($value) . '</td></tr>';
         }
         $html .= '</table>';
+        if ($qr) {
+            $html .= '<p style="text-align:center"><img alt="A bérleted QR-kódja" width="240" height="240" src="data:image/png;base64,'
+                . base64_encode(Qr::png($qr)) . '"></p>';
+        }
         foreach ($outro as $p) {
             $text .= "\n$p\n";
             $html .= '<p>' . $e($p) . '</p>';

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/src/Studio.php';
+require_once __DIR__ . '/src/Qr.php';
 require_once __DIR__ . '/src/Letters.php';
 require_once __DIR__ . '/src/Outbox.php';
 
@@ -77,10 +78,10 @@ function smtpSender(): Closure
     $m->addReplyTo($c['reply_to']);
     return function (array $mail) use ($m): void {
         $m->clearAddresses();
+        $m->clearAttachments();
         $m->addAddress($mail['to']);
         $m->Subject = $mail['subject'];
-        $m->isHTML();
-        $m->Body = $mail['html'];
+        $m->msgHTML($mail['html']); // a levélbe írt QR-képet csatolt képpé alakítja, mert a Gmail csak azt mutatja meg
         $m->AltBody = $mail['text'];
         $m->send();
     };

@@ -2,14 +2,18 @@
 declare(strict_types=1);
 require __DIR__ . '/../foglalas/bootstrap.php';
 
+define('SECURE', !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true));
+
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 session_set_cookie_params([
     'httponly' => true,
-    'samesite' => 'Strict',
-    'secure'   => !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true),
+    // Lax, mert a QR-kódot a telefon kamerája nyitja meg, és a bejelentkezésnek ilyenkor is élnie kell.
+    // Az űrlapokat a csrf mező védi, a megnyitás (GET) semmit nem módosít.
+    'samesite' => 'Lax',
+    'secure'   => SECURE,
 ]);
 session_name('oktato');
 session_start();
@@ -21,15 +25,49 @@ const ERRORS = [
     'bad_value'    => 'Valamelyik mező hibás vagy üres.',
     'bad_time'     => 'Az időpontnak a jövőben kell lennie.',
     'bad_seats'    => 'Egyszerre ennyi fő nem vehető fel.',
+    'changed'      => 'Az egyenleg vagy a foglalás közben megváltozott, ezért most nem vontam le semmit. Nézd meg az új adatokat!',
     'capacity_low' => 'Ennél már többen foglaltak erre az órára.',
     'mail_off'     => 'A levélküldés még nincs beállítva a config.php fájlban.',
     'closed'       => 'Ez az óra már elkezdődött vagy elmarad.',
     'duplicate'    => 'Ilyen már van (azonos név vagy azonos időpont).',
     'full'         => 'Nincs ennyi szabad hely.',
+    'not_today'    => 'Ez az óra nem ma van, vagy elmarad.',
     'pass_empty'   => 'Nincs elég alkalom a bérleten.',
     'pass_expired' => 'A bérlet az óra napján már nem érvényes.',
     'pass_invalid' => 'Ez a bérlet nem használható.',
 ];
+
+const REMEMBER_DAYS = 30;
+
+/** A "maradjak belépve" süti értéke. A jelszó megváltoztatása minden eszközt kiléptet. */
+function rememberValue(int $until): string
+{
+    $c = config();
+    return $until . '.' . hash_hmac('sha256', "oktato|$until", $c['admin_password'] . '|' . $c['password']);
+}
+
+function remembered(): bool
+{
+    $value = $_COOKIE['oktato_marad'] ?? '';
+    return is_string($value) && strlen((string) config()['admin_password']) >= 12
+        && (int) $value > time() && hash_equals(rememberValue((int) $value), $value);
+}
+
+function setRemember(bool $on): void
+{
+    $until = $on ? time() + REMEMBER_DAYS * 86400 : 1;
+    setcookie('oktato_marad', $on ? rememberValue($until) : '', [
+        'expires' => $until, 'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/') . '/',
+        'httponly' => true, 'samesite' => 'Lax', 'secure' => SECURE,
+    ]);
+}
+
+function logIn(): void
+{
+    session_regenerate_id(true);
+    $_SESSION['ok'] = true;
+    studio()->generateSessions(8); // mindig legyen nyolc hétre előre órarend
+}
 
 /** Végrehajt egy műveletet, és visszaadja az oktatónak szóló üzenetet. */
 function perform(string $action, int $id): string
@@ -84,6 +122,22 @@ function perform(string $action, int $id): string
         case 'pass_paid':
             $s->markPassPaid($id);
             return 'A bérlet fizetve, használható.' . ($mail ? ' A vendég emailben megkapja a foglalási linkjét.' : '');
+        case 'pass_use':
+            // Az érték: "f12" = a 12-es foglalás fizetése, "o7" = felvétel a 7-es órára, "" = óra nélkül.
+            $target = $text('target');
+            if (!preg_match('/^(?:([fo])(\d{1,9}))?$/', $target, $t)) {
+                throw new RuleViolation('bad_value');
+            }
+            $kind = $t[1] ?? '';
+            $r = $s->usePass($text('token'), $num('expected'), $kind === 'f' ? 1 : $num('count'),
+                $kind === 'o' ? (int) $t[2] : null, $kind === 'f' ? (int) $t[2] : null);
+            return "Levonva: {$r['count']} alkalom. Maradt: {$r['balance']} alkalom.";
+        case 'pass_mail':
+            $mail || throw new RuleViolation('mail_off');
+            $pass = array_column($s->passList(), null, 'id')[$id] ?? throw new RuleViolation('pass_invalid');
+            $pass['status'] === 'active' || throw new RuleViolation('pass_invalid');
+            queueLetter('pass_paid', $pass);
+            return 'A QR-kódot elküldöm emailben ide: ' . $pass['email'];
         case 'pass_adjust':
             $s->adjustPass($id, $num('balance'), $text('valid_until') ?: null);
             return 'Bérlet módosítva.';
@@ -106,7 +160,12 @@ function perform(string $action, int $id): string
     throw new RuleViolation('bad_value');
 }
 
+if (empty($_SESSION['ok']) && remembered()) {
+    logIn();
+}
 $loggedIn = $_SESSION['ok'] ?? false;
+// A bérlet QR-kódja ide mutat: ./?berlet=KÓD
+$passToken = is_string($_GET['berlet'] ?? null) && preg_match('/^[a-f0-9]{32}$/', $_GET['berlet']) ? $_GET['berlet'] : '';
 $tab = isset($_GET['lap'], TABS[$_GET['lap']]) ? $_GET['lap'] : 'orak';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -118,15 +177,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!$loggedIn) {
             $password = (string) config()['admin_password'];
             if (strlen($password) >= 12 && hash_equals($password, (string) ($_POST['password'] ?? ''))) {
-                session_regenerate_id(true);
-                $_SESSION['ok'] = true;
-                studio()->generateSessions(8); // mindig legyen nyolc hétre előre órarend
+                logIn();
+                setRemember(isset($_POST['remember']));
             } else {
                 sleep(1);
                 $_SESSION['message'] = 'Hibás jelszó.';
             }
         } elseif ($action === 'logout') {
             $_SESSION = [];
+            setRemember(false);
         } else {
             $_SESSION['message'] = perform($action, $id);
         }
@@ -134,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['message'] = 'Nem sikerült. ' . (ERRORS[$e->getMessage()] ?? $e->getMessage());
     }
     $open = (int) ($_POST['open'] ?? 0);
-    header("Location: ./?lap=$tab" . ($open ? "&nyitva=$open#ora-$open" : ''), true, 303);
+    header('Location: ./?' . ($passToken ? "berlet=$passToken" : "lap=$tab" . ($open ? "&nyitva=$open#ora-$open" : '')), true, 303);
     sendQueuedMail();
     exit;
 }

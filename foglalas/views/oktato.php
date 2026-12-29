@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/** @var bool $loggedIn @var string $tab @var string $message @var int $open @var array $failedMail */
+/** @var bool $loggedIn @var string $tab @var string $message @var int $open @var array $failedMail @var string $passToken */
 
 const DAYS = [1 => 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
 const MONTHS = [1 => 'jan.', 'febr.', 'márc.', 'ápr.', 'máj.', 'jún.', 'júl.', 'aug.', 'szept.', 'okt.', 'nov.', 'dec.'];
@@ -11,6 +11,11 @@ function when(string $sql): string
 {
     $t = new DateTimeImmutable($sql);
     return MONTHS[(int) $t->format('n')] . $t->format(' j. ') . DAYS[(int) $t->format('N')] . $t->format(' H:i');
+}
+function day(string $sql): string
+{
+    $t = new DateTimeImmutable($sql);
+    return $t->format('Y. ') . MONTHS[(int) $t->format('n')] . $t->format(' j.');
 }
 /** Űrlap eleje; $confirm esetén a böngésző rákérdez. */
 function form(string $action, int $id = 0, int $open = 0, string $confirm = ''): string
@@ -31,6 +36,48 @@ function field(string $label, string $name, mixed $value = '', string $type = 't
 function check(string $label, string $name, bool $on): string
 {
     return '<label class="check"><input type="checkbox" name="' . $name . '"' . ($on ? ' checked' : '') . '> ' . h($label) . '</label>';
+}
+/** A beolvasott bérlet lapja. */
+function passPanel(array $p): void
+{
+    $balance = (int) $p['balance'];
+    $usable = $p['status'] === 'active' && !$p['expired'] && $balance > 0;
+    $use = fn (string $target) => form('pass_use', (int) $p['id']) . '<input type="hidden" name="token" value="' . h($p['token']) . '">'
+        . '<input type="hidden" name="expected" value="' . $balance . '">'
+        . ($target ? '<input type="hidden" name="target" value="' . h($target) . '">' : '');
+    $covered = false;
+    ?>
+    <section class="card pass">
+      <h2><?= h($p['name']) ?></h2>
+      <p class="balance<?= $usable ? '' : ' full' ?>"><?= $p['status'] === 'active' ? $balance . ' alkalom' : 'Nincs fizetve' ?></p>
+      <p<?= $p['expired'] ? ' class="full"' : '' ?>><?= $p['valid_until'] ? ($p['expired'] ? 'Lejárt: ' : 'Érvényes eddig: ') . h(day($p['valid_until'])) : 'Nem jár le' ?></p>
+    <?php foreach ($p['bookings'] as $b):
+        $covered = $covered || $b['payment_status'] === 'paid'; ?>
+      <div class="guest"><strong>Mai foglalása: <?= h(substr($b['starts_at'], 11, 5)) ?></strong>, <?= h($b['seats']) ?> fő<small><?= h($b['location']) ?></small>
+        <?php if ($b['payment_status'] === 'paid'): ?>
+          <p class="msg"><?= $b['method'] === 'pass' ? 'Az alkalom már le van vonva, nincs teendőd.' : 'Ez a foglalás már ki van fizetve, nincs teendőd.' ?></p>
+        <?php elseif ($usable && $balance >= $b['seats']): ?>
+          <p>Helyszíni fizetéssel foglalt, még nem fizetett.</p><?= $use('f' . $b['id']) ?><button><?= h($b['seats']) ?> alkalom levonása erre az órára</button></form>
+        <?php else: ?><p>Helyszíni fizetéssel foglalt, még nem fizetett.</p><?php endif ?></div>
+    <?php endforeach ?>
+    <?php if ($usable):
+        $targets = [];
+        foreach ($p['sessions'] as $x) {
+            $targets['o' . $x['id']] = substr($x['starts_at'], 11, 5) . ', ' . $x['location'] . " ({$x['taken']} / {$x['capacity']} fő)";
+        }
+        $counts = [];
+        for ($i = 1; $i <= min($balance, config()['max_seats']); $i++) {
+            $counts[$i] = "$i alkalom";
+        }
+        if ($p['bookings']): ?><details><summary><?= $covered ? 'Mégis levonok még egy alkalmat' : 'Levonás másik órára' ?></summary><?php endif ?>
+      <?= $use('') ?><?= choice('Melyik mai órára?', 'target', $targets + ['' => 'Óra nélkül'], array_key_first($targets)) ?><?= choice('Mennyit?', 'count', $counts) ?>
+      <button>Levonás</button></form>
+      <?php if ($p['bookings']): ?></details><?php endif ?>
+    <?php elseif ($p['status'] !== 'active'): ?>
+      <p>Fizetés után a Bérletek lapon jelöld fizetettnek.</p>
+    <?php else: ?><p>Erről a bérletről nem lehet levonni.</p><?php endif ?>
+    </section>
+    <?php
 }
 /** @param array<int|string,string> $options */
 function choice(string $label, string $name, array $options, mixed $selected = null): string
@@ -128,6 +175,9 @@ function sessionCard(array $s, array $passes, bool $open): void
     form label { display: block; margin: 10px 0; font-size: 14px; }
     form input:not([type=checkbox]), form select { display: block; width: 100%; padding: 12px; margin-top: 4px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
     .check input { width: 20px; height: 20px; vertical-align: middle; }
+    .pass { padding-bottom: 14px; }
+    .pass h2 { margin: 16px 0 0; }
+    .balance { font-size: 34px; font-weight: 700; margin: 4px 0; }
     button { min-height: 44px; padding: 10px 18px; font-size: 16px; border: 0; border-radius: 22px; background: var(--sage-deep); color: #fff; cursor: pointer; }
     button.danger { background: #a4472f; margin-top: 12px; }
   </style>
@@ -137,9 +187,10 @@ function sessionCard(array $s, array $passes, bool $open): void
 <h1>Oktatói oldal</h1>
 <?php if ($message): ?><p class="msg" role="status"><?= h($message) ?></p><?php endif ?>
 <?php if (!$loggedIn): ?>
-  <?= form('login') ?><?= field('Jelszó', 'password', '', 'password', 'required autocomplete="current-password"') ?><button>Belépés</button></form>
+  <?php if ($passToken): ?><p class="msg">Ezt a QR-kódot az oktató olvassa be az órán. Ha ez a te bérleted, elég megmutatnod neki a kódot.</p><?php endif ?>
+  <?= form('login') ?><?= field('Jelszó', 'password', '', 'password', 'required autocomplete="current-password"') ?><?= check('Maradjak belépve ezen az eszközön 30 napig', 'remember', true) ?><button>Belépés</button></form>
 <?php else: $s = studio(); ?>
-  <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
+  <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab && !$passToken ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
 
   <?php if ($failedMail): ?>
     <details class="card"><summary><strong><?= count($failedMail) ?> levél nem ment ki</strong></summary>
@@ -149,7 +200,14 @@ function sessionCard(array $s, array $passes, bool $open): void
       <?= form('mail_retry') ?><button>Küldés újra</button></form></details>
   <?php endif ?>
 
-  <?php if ($tab === 'orak'):
+  <?php if ($passToken):
+    try {
+        passPanel($s->scanPass($passToken));
+    } catch (RuleViolation) { ?>
+      <p class="full">Ezt a bérletet nem találom. Keresd meg a vendéget név szerint a Bérletek lapon!</p>
+    <?php } ?>
+
+  <?php elseif ($tab === 'orak'):
     $passes = [];
     foreach ($s->passList() as $p) {
         if ($p['status'] === 'active' && $p['balance'] > 0) {
@@ -182,6 +240,8 @@ function sessionCard(array $s, array $passes, bool $open): void
           <p><?= ft($p['price_huf']) ?></p><?= form('pass_paid', $pid) ?><button>Fizetettnek jelölés</button></form>
         <?php else: ?>
           <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? 'érvényes: ' . h($p['valid_until']) : 'nem jár le' ?>.</p>
+          <p><a href="./?berlet=<?= h($p['token']) ?>">Levonás a bérletből</a><small>Ugyanaz, mint a QR-kód beolvasása.</small></p>
+          <?= form('pass_mail', $pid) ?><button>QR-kód küldése emailben</button></form>
           <p><a href="../orarend.html#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
           <details><summary>Bérlet módosítása</summary><?= form('pass_adjust', $pid) ?>
             <?= field('Hátralévő alkalom', 'balance', $p['balance'], 'number') ?>
@@ -224,8 +284,11 @@ function sessionCard(array $s, array $passes, bool $open): void
 <script>
   document.addEventListener("submit", e => {
     const q = e.target.dataset.confirm;
-    if (q && !confirm(q)) e.preventDefault();
+    if (q && !confirm(q)) return e.preventDefault();
+    // Dupla koppintás ellen; visszalépéskor a pageshow engedi fel.
+    e.target.querySelectorAll("button").forEach(b => b.disabled = true);
   });
+  addEventListener("pageshow", () => document.querySelectorAll("button").forEach(b => b.disabled = false));
 </script>
 </body>
 </html>

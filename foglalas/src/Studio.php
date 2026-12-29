@@ -566,11 +566,11 @@ final class Studio
         });
     }
 
-    /** Név, egyenleg, érvényesség a titkos kód alapján (később a QR-olvasó is ezt hívja). */
+    /** Név, egyenleg, érvényesség a titkos kód alapján. */
     public function passInfo(string $token): array
     {
         $p = $this->one(
-            'SELECT p.id, p.token, p.status, p.valid_until, p.credits, p.price_huf, c.name, c.email,
+            'SELECT p.id, p.customer_id, p.token, p.status, p.valid_until, p.credits, p.price_huf, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance
              FROM passes p JOIN customers c ON c.id = p.customer_id WHERE p.token = ?',
             [$token]
@@ -579,6 +579,103 @@ final class Studio
             throw new RuleViolation('pass_invalid');
         }
         return $p;
+    }
+
+    /** A beolvasott bérlet: adatai, a vendég mai foglalásai és a mai órák. */
+    public function scanPass(string $token): array
+    {
+        $pass = $this->passInfo($token);
+        $today = $this->now()->format('Y-m-d');
+        $day = [$today . ' 00:00:00', $today . ' 23:59:59'];
+        return $pass + [
+            'expired' => $pass['valid_until'] !== null && $pass['valid_until'] < $today,
+            'bookings' => $this->run(
+                "SELECT b.id, b.session_id, b.seats, b.method, b.pass_id, b.payment_status, s.starts_at, l.name AS location
+                 FROM bookings b
+                 JOIN class_sessions s ON s.id = b.session_id
+                 JOIN locations l ON l.id = s.location_id
+                 WHERE b.status = 'confirmed' AND s.starts_at BETWEEN ? AND ? AND (b.pass_id = ? OR b.customer_id = ?)
+                 ORDER BY s.starts_at, b.id",
+                [...$day, $pass['id'], $pass['customer_id']]
+            )->fetchAll(),
+            'sessions' => $this->run(
+                "SELECT s.id, s.starts_at, s.capacity, l.name AS location, COALESCE(SUM(b.seats), 0) AS taken
+                 FROM class_sessions s
+                 JOIN locations l ON l.id = s.location_id
+                 LEFT JOIN bookings b ON b.session_id = s.id AND b.status = 'confirmed'
+                 WHERE s.status = 'open' AND s.starts_at BETWEEN ? AND ?
+                 GROUP BY s.id, s.starts_at, s.capacity, l.name
+                 ORDER BY ABS(TIMESTAMPDIFF(MINUTE, s.starts_at, ?)), s.id",
+                [...$day, $this->sql($this->now())]
+            )->fetchAll(),
+        ];
+    }
+
+    /**
+     * Levonás a helyszínen, a QR-kód beolvasása után. $expected: a képernyőn látott egyenleg;
+     * ha már nem annyi (dupla kattintás, másik telefon), nem von le.
+     * $bookingId: a vendég mai, még nem fizetett foglalása, ezt fizeti a bérletből.
+     * Különben a mai $sessionId órára veszi fel (betelt órára is, mert a vendég már ott van),
+     * $sessionId = null esetén óra nélkül von le.
+     */
+    public function usePass(string $token, int $expected, int $count, ?int $sessionId, ?int $bookingId = null): array
+    {
+        return $this->tx(function () use ($token, $expected, $count, $sessionId, $bookingId) {
+            $now = $this->now();
+            $today = $now->format('Y-m-d');
+            if ($bookingId !== null) {
+                $sessionId = (int) ($this->one('SELECT session_id FROM bookings WHERE id = ?', [$bookingId])['session_id']
+                    ?? throw new RuleViolation('no_booking'));
+            }
+            if ($sessionId !== null) {
+                $s = $this->lockSession($sessionId);
+                if ($s['status'] !== 'open' || substr($s['starts_at'], 0, 10) !== $today) {
+                    throw new RuleViolation('not_today');
+                }
+            }
+            $b = $bookingId === null ? null : $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
+            $p = $this->one('SELECT * FROM passes WHERE token = ? FOR UPDATE', [$token]);
+            if (!$p || $p['status'] !== 'active') {
+                throw new RuleViolation('pass_invalid');
+            }
+            $id = (int) $p['id'];
+            $balance = $this->balance($id);
+            if ($balance !== $expected) {
+                throw new RuleViolation('changed');
+            }
+            if ($p['valid_until'] !== null && $p['valid_until'] < $today) {
+                throw new RuleViolation('pass_expired');
+            }
+            if ($b) {
+                if ($b['status'] !== 'confirmed' || $b['payment_status'] !== 'unpaid' || $b['customer_id'] !== $p['customer_id']) {
+                    throw new RuleViolation('changed');
+                }
+                $count = (int) $b['seats'];
+            } elseif ($count < 1 || $count > $this->maxSeats) {
+                throw new RuleViolation('bad_seats');
+            }
+            if ($balance < $count) {
+                throw new RuleViolation('pass_empty');
+            }
+            if ($b) {
+                $this->run(
+                    "UPDATE bookings SET method = 'pass', pass_id = ?, price_huf = 0, payment_status = 'paid' WHERE id = ?",
+                    [$id, $bookingId]
+                );
+            } elseif ($sessionId !== null) {
+                $c = $this->one('SELECT name, phone FROM customers WHERE id = ?', [$p['customer_id']]);
+                $this->run(
+                    "INSERT INTO bookings (session_id, customer_id, name, phone, seats, method, pass_id, price_huf,
+                                           payment_status, request_key, cancel_token, created_at)
+                     VALUES (?, ?, ?, ?, ?, 'pass', ?, 0, 'paid', ?, ?, ?)",
+                    [$sessionId, $p['customer_id'], $c['name'], $c['phone'], $count, $id,
+                        bin2hex(random_bytes(16)), bin2hex(random_bytes(16)), $this->sql($now)]
+                );
+                $bookingId = (int) $this->db->lastInsertId();
+            }
+            $this->ledger($id, $bookingId, -$count, $bookingId === null ? 'manual' : 'booking');
+            return ['count' => $count, 'balance' => $balance - $count];
+        });
     }
 
     /**

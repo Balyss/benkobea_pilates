@@ -14,7 +14,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 ## Szabályok (munkafeltevések)
 
 - Túlfoglalás: foglaláskor az óra sora zárolódik, így az egyszerre érkezők sorban kapnak helyet.
-- Bérletnél a **foglalás** vonja le az alkalmat, fejenként egyet. A későbbi QR-olvasó ezért a már lefoglalt vendégnél csak jelenlétet rögzítsen, ne vonjon le újra.
+- Bérletnél a **foglalás** vonja le az alkalmat, fejenként egyet. A QR-kód beolvasásakor ezért a már lefoglalt vendégnél nincs mit levonni.
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).
 - Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. Üres `validity_days` = nem jár le.
 - Az online fizetés majd ugyanazt a `markPassPaid` / `markBookingPaid` lépést hívja.
@@ -22,6 +22,15 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
 - Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
 - A `berlet.html` ára és szövege nem az adatbázisból jön, külön kell átírni.
+
+## QR-kódos bérlet
+
+- A bérlet levelében lévő QR-kód az `/oktato/?berlet=KÓD` címet tartalmazza. Az oktató a telefonja kamerájával olvassa be, és a belépés után a név, az egyenleg és az érvényesség látszik. A megnyitás semmit nem von le, csak a Levonás gomb.
+- Ha a vendég aznap a bérletéből foglalt, az oldal kiírja, hogy az alkalom már le van vonva. Ha helyszíni fizetéssel foglalt, a gomb azt a foglalást fizeti ki a bérletből. Foglalás nélkül a kiválasztott mai órára veszi fel, betelt órára is.
+- Az űrlap elküldi a képernyőn látott egyenleget. Ha közben megváltozott, nem von le, így a dupla koppintás sem von le kétszer.
+- Tévedés javítása: az Órák lapon a foglalás törlése (az alkalom visszajár), óra nélküli levonásnál a Bérletek lapon a bérlet módosítása.
+- Belépéskor választható, hogy az eszköz 30 napig belépve maradjon. Az `admin_password` cseréje minden eszközt kiléptet.
+- `src/Qr.php` készíti a képet (zlib kell hozzá, GD nem), `lib/qrcode`: QRCode for PHP, Kazuhiko Arase, MIT licenc.
 
 ## Levelek
 

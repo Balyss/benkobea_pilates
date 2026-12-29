@@ -5,6 +5,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 require __DIR__ . '/../src/Studio.php';
+require __DIR__ . '/../src/Qr.php';
 require __DIR__ . '/../src/Letters.php';
 require __DIR__ . '/../src/Outbox.php';
 
@@ -137,6 +138,37 @@ $s->adjustPass((int) $own['id'], 7, '2030-01-31');
 check('kézi egyenleg', [7, '2030-01-31'], [(int) $s->passInfo($own['token'])['balance'], $s->passInfo($own['token'])['valid_until']]);
 check('hibás dátum', 'bad_value', code(fn () => $s->adjustPass((int) $own['id'], 7, '2030-02-31')));
 
+// QR-kódos levonás a helyszínen; az óra délben van, hogy a próba éjfél körül is ugyanazon a napon maradjon
+$realNow = $clockNow;
+$clockNow = new DateTimeImmutable('+20 days 12:00', $tz);
+$today = session('+20 days 11:50', 1);
+$other = session('+21 days 12:00', 5);
+$qp = $s->markPassPaid((int) $s->orderPass(3, 'Quentin', 'qr@example.com')['id']);
+$qt = $qp['token'];
+$bal = fn () => (int) $s->passInfo($qt)['balance'];
+check('beolvasás: a mai óra látszik, a holnapi nem', [[$today], []], [array_map('intval', array_column($s->scanPass($qt)['sessions'], 'id')), $s->scanPass($qt)['bookings']]);
+check('levonás a már elkezdődött mai órára', ['count' => 1, 'balance' => 9], $s->usePass($qt, 10, 1, $today));
+check('ugyanaz az űrlap másodszor nem von le', ['changed', 9], [code(fn () => $s->usePass($qt, 10, 1, $today)), $bal()]);
+check('a levonás foglalásként látszik az óránál', ['pass', 'paid'], [$s->scanPass($qt)['bookings'][0]['method'], $s->scanPass($qt)['bookings'][0]['payment_status']]);
+check('betelt órára is felvehető, aki ott van', 'ok', code(fn () => $s->usePass($qt, 9, 2, $today)));
+check('nem mai óra', 'not_today', code(fn () => $s->usePass($qt, 7, 1, $other)));
+check('óra nélküli levonás', 6, $s->usePass($qt, 7, 1, null)['balance']);
+$s->cancelByInstructor((int) $s->scanPass($qt)['bookings'][0]['id'], true);
+check('tévedés: törléskor visszajár', 7, $bal());
+$later = session('+20 days 18:00', 5);
+$cash = $s->book($later, key16(), 'Quentin', 'qr@example.com', 2);
+$stranger = $s->book($later, key16(), 'Más', 'mas@example.com', 1);
+check('más vendég foglalása nem fizethető', 'changed', code(fn () => $s->usePass($qt, 7, 1, null, (int) $stranger['id'])));
+check('helyszíni foglalás kifizetése bérletből', [5, 'pass', 3], [$s->usePass($qt, 7, 1, null, (int) $cash['id'])['balance'],
+    $scalar("SELECT method FROM bookings WHERE id = {$cash['id']}"), $find($later)['taken']]);
+check('kétszer nem fizethető', 'changed', code(fn () => $s->usePass($qt, 5, 1, null, (int) $cash['id'])));
+$s->adjustPass((int) $qp['id'], 1, (new DateTimeImmutable('+20 days', $tz))->format('Y-m-d'));
+check('az utolsó érvényes napon még jó, de 2 alkalomra nem elég', 'pass_empty', code(fn () => $s->usePass($qt, 1, 2, null)));
+$s->adjustPass((int) $qp['id'], 1, (new DateTimeImmutable('+19 days', $tz))->format('Y-m-d'));
+check('lejárt bérlet', ['pass_expired', true], [code(fn () => $s->usePass($qt, 1, 1, null)), $s->scanPass($qt)['expired']]);
+check('fizetetlen és ismeretlen bérlet', ['pass_invalid', 'pass_invalid'], [code(fn () => $s->usePass($s->orderPass(3, 'X', 'x@example.com')['token'], 0, 1, null)), code(fn () => $s->scanPass('nincs'))]);
+$clockNow = $realNow;
+
 // Heti szabály módosítása: 4-es helyszín, szerda 17:30, az egyik órán van foglalás
 $s->generateSessions(8);
 $slots = fn () => $db->query("SELECT id, starts_at, status FROM class_sessions WHERE location_id = 4 AND starts_at > '" . (new DateTimeImmutable('now', $tz))->format('Y-m-d H:i:s') . "' ORDER BY starts_at")->fetchAll();
@@ -194,6 +226,8 @@ $m->markPassPaid((int) $mp['id']);
 $m->markPassPaid((int) $mp['id']);
 $got = $take();
 check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve', 'nem jár le', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
+preg_match('#src="data:image/png;base64,([^"]+)"#', $got[0]['html'], $img);
+check('a levélben QR-kép van az oktatói oldal címével', base64_encode(Qr::png("https://pelda.hu/proba/oktato/?berlet={$mp['token']}")), $img[1] ?? '');
 $lateId = $m->addSession(2, $local('+10 hours'), 60, 4, 2500)['id'];
 $lb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1, null, $mp['token']);
 check('24 órán belüli foglalás levele', [], $has($take()[0], 'még 9 alkalom maradt', 'kevesebb mint 24 óra'));
