@@ -13,6 +13,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 
 ## Szabályok (munkafeltevések)
 
+- Egy foglalás egy főre szól, a weboldalon és az oktatói oldalon is. A több fős régi foglalások továbbra is működnek.
 - Túlfoglalás: foglaláskor az óra sora zárolódik, így az egyszerre érkezők sorban kapnak helyet.
 - Bérletnél a **foglalás** vonja le az alkalmat, fejenként egyet. A QR-kód beolvasásakor ezért a már lefoglalt vendégnél nincs mit levonni.
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).

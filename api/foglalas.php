@@ -14,7 +14,7 @@ jsonEndpoint(function () {
         inputText($in, 'requestKey', 36) ?? '',
         inputText($in, 'name', 120) ?? '',
         inputText($in, 'email', 190) ?? '',
-        (int) ($in['participants'] ?? 0),
+        1, // egy foglalás egy főre szól
         inputText($in, 'phone', 40),
         inputText($in, 'passToken', 32),
         inputText($in, 'note', 500),

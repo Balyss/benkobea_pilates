@@ -76,7 +76,7 @@ function bookingPanel(array $b): void
     <section class="card pass">
       <p class="verdict <?= $class ?>"><?= $verdict ?></p>
       <h2><?= h($b['name']) ?></h2>
-      <p class="balance"><?= h($b['seats']) ?> fő</p>
+      <?php if ($b['seats'] > 1): ?><p class="balance"><?= h($b['seats']) ?> fő</p><?php endif ?>
       <p><strong><?= h(when($b['starts_at'])) ?></strong><small><?= h($b['location']) ?></small></p>
       <?php if ($b['status'] === 'confirmed'): ?>
         <p class="paid<?= $b['payment_status'] === 'paid' ? '' : ' full' ?>"><?= h(payment($b, $b['payment_status'] === 'paid')) ?><?= $b['method'] === 'pass' ? '' : ': ' . ft($b['price_huf']) ?></p>
@@ -102,7 +102,7 @@ function passPanel(array $p): void
       <p class="paid<?= $p['status'] === 'active' ? '' : ' full' ?>"><?= h(payment($p, $p['status'] === 'active')) ?>: <?= ft($p['price_huf']) ?></p>
     <?php foreach ($p['bookings'] as $b):
         $covered = $covered || $b['payment_status'] === 'paid'; ?>
-      <div class="guest"><strong>Mai foglalása: <?= h(substr($b['starts_at'], 11, 5)) ?></strong>, <?= h($b['seats']) ?> fő<small><?= h($b['location']) ?></small>
+      <div class="guest"><strong>Mai foglalása: <?= h(substr($b['starts_at'], 11, 5)) ?></strong><?= $b['seats'] > 1 ? ', ' . h($b['seats']) . ' fő' : '' ?><small><?= h($b['location']) ?></small>
         <?php if ($b['payment_status'] === 'paid'): ?>
           <p><?= h(payment($b, true)) ?></p><?= arrival($b) ?>
         <?php elseif ($usable && $balance >= $b['seats']): ?>
@@ -156,7 +156,7 @@ function sessionCard(array $s, array $passes, bool $open): void
         <span class="count<?= !$off && $s['taken'] >= $s['capacity'] ? ' full' : '' ?>"><?= $off ? 'Elmarad' : h($s['taken'] . ' / ' . $s['capacity']) . ' fő' ?></span></summary>
       <?php foreach ($s['bookings'] as $b): $bid = (int) $b['id']; ?>
         <div class="guest">
-          <strong><?= h($b['name']) ?></strong>, <?= h($b['seats']) ?> fő
+          <strong><?= h($b['name']) ?></strong><?= $b['seats'] > 1 ? ', ' . h($b['seats']) . ' fő' : '' ?>
           <span class="pay"><?= h(match (true) {
               $b['payment_status'] === 'refund_due' => 'lemondva, visszajár ' . ft($b['price_huf']),
               $b['status'] === 'cancelled' => 'lemondva',
@@ -184,7 +184,6 @@ function sessionCard(array $s, array $passes, bool $open): void
           <?= field('Név (bérletnél üresen hagyható)', 'name', '', 'text', 'maxlength="120"') ?>
           <?= field('Email (bérletnél üresen hagyható)', 'email', '', 'email', 'maxlength="190"') ?>
           <?= field('Telefon', 'phone', '', 'tel', 'maxlength="40"') ?>
-          <?= choice('Létszám', 'seats', [1 => '1 fő', 2 => '2 fő', 3 => '3 fő']) ?>
           <button>Felvétel</button></form></details>
         <details><summary>Óra módosítása</summary><?= form('session_save', $id, $id) ?>
           <?= field('Időpont', 'starts_at', str_replace(' ', 'T', substr($s['starts_at'], 0, 16)), 'datetime-local') ?>

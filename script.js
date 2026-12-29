@@ -174,7 +174,6 @@ function openModal(sessionId) {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
-  document.getElementById("fParticipants").value = "1";
   document.getElementById("successBox").style.display = "none";
   document.getElementById("submitBtn").disabled = false;
   document.getElementById("submitBtn").textContent = "Foglalás küldése →";
@@ -214,7 +213,6 @@ const EMAILJS_PUBLIC_KEY  = "NzZH14UcrzzI98jCD";
 async function submitBooking() {
   const name         = document.getElementById("fName").value.trim();
   const email        = document.getElementById("fEmail").value.trim();
-  const participants = parseInt(document.getElementById("fParticipants").value);
   const usePass      = document.getElementById("paymentPassRadio").checked;
   const useCard      = document.getElementById("paymentCard").checked;
   const paymentMethod = usePass ? "Bérlet" : useCard ? "Online fizetés (még nincs kifizetve)" : "Helyben fizetés (készpénz)";
@@ -225,8 +223,8 @@ async function submitBooking() {
   }
 
   const freeSpots = selectedSession.freeSpots;
-  if (participants > freeSpots) {
-    alert(`Sajnos csak ${freeSpots} szabad hely maradt!`);
+  if (freeSpots < 1) {
+    alert(BOOKING_ERRORS.full);
     return;
   }
 
@@ -240,7 +238,7 @@ async function submitBooking() {
     phone:           document.getElementById("fPhone").value.trim() || "—",
     session_name:    selectedSession.location,
     session_details: document.getElementById("modalSessionDetails").textContent,
-    participants:    participants,
+    participants:    1,
     payment_method:  paymentMethod,
     note:            document.getElementById("fNote").value.trim() || "—",
     to_email:        "balazsibalint2020@gmail.com",
@@ -253,7 +251,7 @@ async function submitBooking() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sessionId: selectedSession.id,
-        requestKey, name, email, participants,
+        requestKey, name, email,
         phone: document.getElementById("fPhone").value.trim(),
         note:  document.getElementById("fNote").value.trim(),
         passToken: usePass ? PASS_TOKEN : null,

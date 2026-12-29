@@ -66,7 +66,7 @@ $cancelled = $b && $b['status'] === 'cancelled';
   <?php else: ?>
     <div class="box">
       <strong><?= h(Letters::when($b['starts_at'])) ?></strong>
-      <span><?= h($b['location']) ?></span><span><?= h($b['address']) ?></span><span><?= h($b['seats']) ?> fő</span>
+      <span><?= h($b['location']) ?></span><span><?= h($b['address']) ?></span><?php if ($b['seats'] > 1): ?><span><?= h($b['seats']) ?> fő</span><?php endif ?>
     </div>
     <?php if ($cancelled): ?>
       <p role="status"><?= $done ? 'Lemondtad a foglalásodat, a helyed felszabadult.' . (mailConfig() ? ' Emailt is küldünk róla.' : '') : 'Ez a foglalás már le van mondva, nincs vele teendőd.' ?></p>

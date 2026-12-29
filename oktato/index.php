@@ -102,7 +102,7 @@ function perform(string $action, int $id): string
                 $name = $name ?: $pass['name'];
                 $email = $email ?: $pass['email'];
             }
-            $s->book($id, $text('request_key'), $name, $email, $num('seats'), $text('phone') ?: null, $token);
+            $s->book($id, $text('request_key'), $name, $email, 1, $text('phone') ?: null, $token);
             return 'Vendég felvéve.' . ($mail ? ' Emailben kap visszaigazolást.' : '');
         case 'session_cancel':
             $n = count($s->cancelSession($id));

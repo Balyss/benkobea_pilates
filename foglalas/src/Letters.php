@@ -31,7 +31,7 @@ final class Letters
 
     private function booked(array $b): array
     {
-        $rows = $this->classRows($b) + ['Létszám' => $b['seats'] . ' fő'];
+        $rows = $this->classRows($b) + self::seats($b);
         $rows['Fizetés'] = match (true) {
             $b['method'] === 'pass' => "bérletből, {$b['seats']} alkalom (még {$b['pass_balance']} alkalom maradt)",
             default => self::payment($b, $b['payment_status'] === 'paid'),
@@ -68,7 +68,7 @@ final class Letters
 
     private function sessionMoved(array $b): array
     {
-        $rows = ['Eddigi időpont' => self::when($b['old_starts_at'])] + $this->classRows($b, 'Új időpont') + ['Létszám' => $b['seats'] . ' fő'];
+        $rows = ['Eddigi időpont' => self::when($b['old_starts_at'])] + $this->classRows($b, 'Új időpont') + self::seats($b);
         $rules = $b['late']
             ? 'Ha az új időpont nem jó neked, kérlek írj vagy hívj minket, és megoldjuk.'
             : 'Ha az új időpont nem jó neked, a gombbal lemondhatod. Díjmentesen eddig: ' . self::when($b['deadline']) . '.';
@@ -109,7 +109,7 @@ final class Letters
     {
         return $this->render($to, "Lemondás: {$b['name']}, " . self::when($b['starts_at']), 'Szia!',
             ['Egy vendég online lemondta a foglalását, a helye felszabadult.'],
-            ['Vendég' => $b['name']] + $this->classRows($b) + ['Létszám' => $b['seats'] . ' fő',
+            ['Vendég' => $b['name']] + $this->classRows($b) + self::seats($b) + [
                 'Határidő' => $b['refunded'] ? 'időben mondta le' : "{$b['cancel_hours']} órán belül mondta le",
             ] + ($b['payment_status'] === 'refund_due' ? ['Teendő' => 'visszajár ' . self::huf($b['price_huf'])] : []),
             [], null);
@@ -154,6 +154,9 @@ final class Letters
     {
         return [$label => self::when($b['starts_at']) . " ({$b['duration_min']} perc)", 'Óra' => $b['location'], 'Cím' => $b['address']];
     }
+
+    /** Egy foglalás egy főre szól; a létszám csak a régi, többfős foglalásoknál érdekes. */
+    private static function seats(array $b): array { return $b['seats'] > 1 ? ['Létszám' => $b['seats'] . ' fő'] : []; }
 
     private function cancelUrl(array $b): string { return "{$this->baseUrl}/lemondas/?k={$b['cancel_token']}"; }
 
