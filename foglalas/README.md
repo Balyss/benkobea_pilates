@@ -74,6 +74,10 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 7. `/proba/oktato/`: belépés (ez nyolc hétre előre létrehozza az órákat), majd Beállítások, Új heti óra: Nyírpazony, hétfő 18:00. **Ez kitalált időpont, élesítés előtt az oktató ellenőrizze.**
 8. `/proba/orarend.html`: próbafoglalás.
 
+### Új fájlok a próbaoldalra
+
+A `.github/workflows/proba.yml` feltölti az ágat a `proba` mappába, ha egy `claude/` ágon változik a `.github/proba-feltoltes.txt`. Feltöltéshez elég ebbe egy új sort írni. A `config.php`-hoz és az élő oldalhoz nem nyúl. A `proba` mappába kézzel ne kerüljön fájl, mert a feltöltő csak a saját előző feltöltéséhez képest nézi, mi változott. Az új SQL-fájlokat továbbra is kézzel kell importálni, a feltöltés előtt.
+
 ### Élesítés
 
 0. Az online fizetés be van kötve, vagy a választása el van rejtve (`orarend.html`, `berlet.html`).
