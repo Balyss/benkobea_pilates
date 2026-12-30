@@ -10,7 +10,7 @@ final class Letters
     private const DAYS = [1 => 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
     private const MONTHS = [1 => 'január', 'február', 'március', 'április', 'május', 'június', 'július',
         'augusztus', 'szeptember', 'október', 'november', 'december'];
-    private const CONTACT = 'enidombeaval@gmail.com, +36 70 905 6148';
+    private const CONTACT = 'info@enidombeaval.hu, +36 70 905 6148';
 
     /** @param string $baseUrl a weboldal címe perjel nélkül a végén, pl. https://enidombeaval.hu/proba */
     public function __construct(private string $baseUrl) {}
@@ -119,7 +119,7 @@ final class Letters
     {
         return $this->render($to, "Elállás: {$w['name']}", 'Szia!', ['Egy vendég elállási nyilatkozatot küldött a weboldalon.'],
             $this->withdrawalRows($w) + ['Teendő' => $w['known']
-                ? 'a visszajáró összeget 14 napon belül vissza kell fizetni, utána a bérlet egyenlegét 0-ra kell állítani az oktatói oldalon'
+                ? 'a visszajáró összeget 14 napon belül vissza kell fizetni. Ha bérletről szól, utána a bérlet egyenlegét 0-ra kell állítani az oktatói oldalon'
                 : 'ezzel az email címmel nincs bérlet, ezért nem kapott elismervényt. Írj neki, lehet, hogy elgépelte'],
             [], null);
     }

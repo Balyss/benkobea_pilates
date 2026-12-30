@@ -28,10 +28,22 @@ function underLimit(): bool
 }
 
 $in = [];
-foreach (['name', 'email', 'contract'] as $key) {
+foreach (['name', 'email', 'contract', 'other'] as $key) {
     $in[$key] = is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
 }
-$contact = 'enidombeaval@gmail.com, +36 70 905 6148';
+// A választható szerződések. Ha a lista nem tölthető be, az Egyéb még mindig ott van, mert a nyilatkozatot fogadni kell.
+$options = [];
+try {
+    foreach (studio()->passTypes() as $t) {
+        if ($t['active']) {
+            $options[] = "{$t['credits']} alkalmas bérlet";
+        }
+    }
+} catch (Throwable $e) {
+    error_log((string) $e);
+}
+$options[] = 'Online tagság';
+$contact = 'info@enidombeaval.hu, +36 70 905 6148';
 $done = false;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -39,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!mailConfig() || !underLimit()) {
             throw new RuntimeException('Elállás: nincs levélküldés, vagy betelt a napi korlát');
         }
-        studio()->withdraw($in['name'], $in['email'], $in['contract']);
+        studio()->withdraw($in['name'], $in['email'], in_array($in['contract'], $options, true) ? $in['contract'] : $in['other']);
         $done = true;
     } catch (RuleViolation) {
         $error = 'Kérlek ellenőrizd a neved, az email címed és azt, hogy mitől állsz el!';
@@ -63,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     h1 { font-size: 28px; margin: 24px 0 16px; }
     main p { margin: 14px 0; }
     .warn { background: #f6e6df; border-radius: 12px; padding: 14px; }
+    select { appearance: auto !important; }
     main a { color: var(--sage-deep); text-decoration: underline; }
   </style>
 </head>
@@ -88,11 +101,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       </div>
       <div class="form-group">
         <label for="contract">Mitől állsz el? <span class="req">*</span></label>
-        <input type="text" id="contract" name="contract" maxlength="200" required placeholder="pl. 10 alkalmas bérlet, január 5-én rendeltem" value="<?= h($in['contract']) ?>">
+        <select id="contract" name="contract" required>
+          <option value="">Válassz!</option>
+          <?php foreach ([...$options, 'Egyéb'] as $o): ?><option<?= $in['contract'] === $o ? ' selected' : '' ?>><?= h($o) ?></option><?php endforeach ?>
+        </select>
+      </div>
+      <div class="form-group" id="otherBox">
+        <label for="other">Írd ide, mitől állsz el <span class="req">*</span></label>
+        <input type="text" id="other" name="other" maxlength="200" value="<?= h($in['other']) ?>">
       </div>
       <p class="form-legal">Az adataidat az <a href="../adatkezeles.html" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük.</p>
       <button class="form-submit">Elállás megerősítése</button>
     </form>
+    <script>
+      // A szövegmező csak az Egyéb választásakor kell; JavaScript nélkül mindig látszik.
+      const contract = document.getElementById("contract");
+      const update = () => {
+        const other = contract.value === "Egyéb";
+        document.getElementById("otherBox").hidden = !other;
+        document.getElementById("other").required = other;
+      };
+      contract.addEventListener("change", update);
+      update();
+    </script>
   <?php endif ?>
 </main>
 </body>

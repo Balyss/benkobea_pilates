@@ -5,3 +5,5 @@
 2026-12-29 5: a vendégadatok egy év után maguktól törlődnek
 2026-12-29 6: a foglalási értesítőt a saját levélküldő küldi, EmailJS nélkül
 2026-12-30 7: egyéni vállalkozói nyilvántartási szám az ÁSZF-ben
+2026-12-30 8: választható szerződés az elállási oldalon
+2026-12-30 9: mindenhol az info@enidombeaval.hu cím

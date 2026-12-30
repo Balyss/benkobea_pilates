@@ -56,7 +56,11 @@ function paidPass(int $type): array
 }
 
 // Órarend
-check('4 szabály, 2 hét: 8 óra', 8, $s->generateSessions(2));
+// Este futtatva a mai, már elkezdődött óra nem jön létre.
+$budapest = $clockNow->setTimezone(new DateTimeZone('Europe/Budapest'));
+$started = $db->prepare('SELECT COUNT(*) FROM schedule_rules WHERE active = 1 AND weekday = ? AND start_time <= ?');
+$started->execute([$budapest->format('N'), $budapest->format('H:i:s')]);
+check('4 szabály, 2 hét: 8 óra', 8 - (int) $started->fetchColumn(), $s->generateSessions(2));
 check('újrafuttatás nem duplikál', 0, $s->generateSessions(2));
 
 // Foglalás
