@@ -28,7 +28,34 @@ const BOOKING_ERRORS = {
   too_many:     "Ezzel az email címmel ma már sok foglalás érkezett. Kérlek írj vagy hívd fel Beát!",
   no_consent:   "Kérlek pipáld be a gomb feletti nyilatkozatot!",
   pass_empty:   "Nincs elég alkalom a bérleteden.",
+  card_off:     "Az online fizetés most nem érhető el. Kérlek válaszd a helyben fizetést!",
+  card_late:    "Ez az óra hamarosan kezdődik, ezért már csak helyben tudsz fizetni.",
+  pay_failed:   "A fizetési oldal most nem nyílt meg, ezért nem foglaltunk le semmit. Kérlek próbáld újra, vagy válaszd a helyben fizetést!",
+  pay_closed:   "Ennek a fizetésnek lejárt az ideje. Kérlek kezdd újra!",
 };
+
+
+/* ====================================================
+   2. ONLINE FIZETÉS
+   A választás csak akkor látszik, ha a szerveren be van állítva.
+   ==================================================== */
+
+const ONLINE_OPTIONS = document.querySelectorAll("[data-online-payment]");
+
+if (ONLINE_OPTIONS.length) {
+  fetch("api/fizetes.php").then(res => res.json()).then(state => {
+    if (!state.online) return;
+    ONLINE_OPTIONS.forEach(option => {
+      option.style.display = "";
+      if (state.test) option.querySelector(".payment-label")?.append(" – próba");
+    });
+  }).catch(err => console.error(err));
+}
+
+// A fizetési oldalról a böngésző Vissza gombjával visszatérve az űrlap ne maradjon félbehagyva.
+addEventListener("pageshow", e => {
+  if (e.persisted && document.querySelector(".modal-overlay.open")) location.reload();
+});
 
 
 /* ====================================================
@@ -168,6 +195,10 @@ document.querySelectorAll('input[name="payment"]').forEach(r => r.addEventListen
   if (!btn.disabled) btn.textContent = bookingLabel();
 }));
 
+function newRequestKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+}
+
 function openModal(sessionId) {
   selectedSession = SESSIONS.find(s => s.id === sessionId);
   if (!selectedSession) return;
@@ -182,7 +213,7 @@ function openModal(sessionId) {
   document.getElementById(PASS_TOKEN ? "paymentPassRadio" : "paymentCash").checked = true;
 
   // Egy űrlaphoz egy kulcs: a dupla kattintás sem foglal kétszer
-  requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  requestKey = newRequestKey();
 
   // Form reset
   ["fName","fEmail","fPhone","fNote"].forEach(id => {
@@ -253,6 +284,7 @@ async function submitBooking() {
     if (!res.ok) {
       btn.disabled = false;
       btn.textContent = bookingLabel();
+      if (["pay_failed", "pay_closed"].includes(result.error)) requestKey = newRequestKey();
       alert(BOOKING_ERRORS[result.error] || "Hiba történt. Kérlek próbáld újra!");
       return;
     }
@@ -261,6 +293,12 @@ async function submitBooking() {
     btn.disabled = false;
     btn.textContent = bookingLabel();
     alert("Hiba történt. Kérlek próbáld újra!");
+    return;
+  }
+
+  if (result.payUrl) {
+    btn.textContent = "Tovább a fizetéshez...";
+    location.href = result.payUrl;
     return;
   }
 
@@ -351,6 +389,11 @@ async function submitPass() {
     btn.disabled = false;
     btn.textContent = PASS_LABEL;
     alert(BOOKING_ERRORS[error] || "Hiba történt. Kérlek próbáld újra!");
+    return;
+  }
+  if (result.payUrl) {
+    btn.textContent = "Tovább a fizetéshez...";
+    location.href = result.payUrl;
     return;
   }
   btn.textContent = "Elküldve ✓";

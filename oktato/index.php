@@ -28,6 +28,8 @@ const ERRORS = [
     'bad_time'     => 'Az időpontnak a jövőben kell lennie.',
     'bad_seats'    => 'Egyszerre ennyi fő nem vehető fel.',
     'changed'      => 'Az egyenleg vagy a foglalás közben megváltozott, ezért most nem módosítottam semmit. Nézd meg az új adatokat!',
+    'card_off'     => 'Az online fizetés nincs beállítva.',
+    'other_mode'   => 'Ezt a befizetést a másik oldalon (élő vagy próba) lehet visszaküldeni.',
     'capacity_low' => 'Ennél már többen foglaltak erre az órára.',
     'mail_off'     => 'A levélküldés még nincs beállítva a config.php fájlban.',
     'closed'       => 'Ez az óra már elkezdődött vagy elmarad.',
@@ -85,6 +87,9 @@ function perform(string $action, int $id): string
         case 'booking_paid':
             $s->markBookingPaid($id);
             return 'Rögzítve: helyben fizetett.';
+        case 'booking_refund':
+            $s->refundable($id)['source'] === 'manual' ? $s->markRefunded($id) : payments()->refund($id);
+            return 'Rögzítve, a pénz visszajárt a vendégnek.';
         case 'booking_in':
             $b = $s->checkIn($id, isset($_POST['paid']));
             return "Rendben, {$b['name']} megjött." . ($b['payment_status'] === 'paid' ? ' A foglalás ki van fizetve.' : ' Még nem fizetett!');
@@ -208,6 +213,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $_SESSION['message'] = perform($action, $id);
         }
+    } catch (StripeError $e) {
+        error_log((string) $e);
+        $_SESSION['message'] = 'A pénzt nem sikerült visszaküldeni. A Stripe válasza: ' . $e->getMessage();
     } catch (RuleViolation $e) {
         $_SESSION['message'] = 'Nem sikerült. ' . (ERRORS[$e->getMessage()] ?? $e->getMessage());
     }

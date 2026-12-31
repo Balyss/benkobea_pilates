@@ -3,6 +3,7 @@
 -- Megmarad: órák, heti órarend, helyszínek, bérletfajták.
 START TRANSACTION;
 DELETE FROM emails;
+DELETE FROM checkouts;
 DELETE FROM payments;
 DELETE FROM pass_ledger;
 DELETE FROM bookings;

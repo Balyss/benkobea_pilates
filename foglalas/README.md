@@ -20,7 +20,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).
 - Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. A `validity_days` 365: 1 naptári év (365 többszöröse mindig egész évet jelent). Üresen nem jár le. A lejárt bérletre visszakerült alkalomhoz (pl. elmaradt óra) az oktató kézzel hosszabbíthat.
 - Fizetési mód: `method` (cash = helyben, card = online) azt mondja meg, mit választott a vendég. Hogy mivel fizetett, azt a `payments.source` mutatja: `manual` = helyben, az oktató jelölte; minden más (pl. `stripe`) = online.
-- **Az online fizetés még nincs bekötve.** Aki ezt választja, annál mindenhol „még nincs kifizetve” látszik. A bekötés a `markPassPaid($id, 'stripe', $azonosító)` / `markBookingPaid(...)` lépést hívja, és onnantól „Online fizetve” jelenik meg. **Élesíteni csak a bekötés után, vagy az online választás elrejtésével szabad.**
+- Online fizetés: lásd lent. A weboldalon csak akkor választható, ha a `config.php`-ban van Stripe-kulcs.
 - Bérlet a `berlet.html` oldalon rendelhető (`../api/berlet.php`). Fizetésig nem használható.
 
 - Megőrzés: `Studio::purge()` az óra után egy évvel véglegesen törli a foglalást, az elfogyott, lejárt vagy ki nem fizetett bérletet egy évvel az utolsó mozgása után. Az órarend és az oktatói oldal megnyitásakor fut. A használható bérlet nem törlődik. Az `adatkezeles.html` ugyanezt írja, a kettőt együtt kell módosítani.
@@ -40,6 +40,16 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Belépéskor választható, hogy az eszköz 30 napig belépve maradjon. Az `admin_password` cseréje minden eszközt kiléptet.
 - A foglalás visszaigazoló levelében is van QR-kód: `/oktato/?foglalas=KÓD`. Beolvasás után a Megjött gomb rögzíti az érkezést (`bookings.arrived_at`), helyszíni fizetésnél egyben a fizetést is. Egy foglalás csak egyszer és csak az óra napján használható fel; tévedésnél visszavonható. Ugyanez a gomb QR-kód nélkül az Órák lapon is ott van.
 - `src/Qr.php` készíti a képet (zlib kell hozzá, GD nem), `lib/qrcode`: QRCode for PHP, Kazuhiko Arase, MIT licenc.
+
+## Online fizetés (Stripe)
+
+- Bekapcsolás: `config.php`, `stripe`, `secret_key`. Üresen a vendégek csak a helyben fizetést látják. Próbakulccsal (`sk_test_`, `rk_test_`) az élő oldalon nem kapcsol be, csak a `proba` mappában.
+- A vendég a Stripe oldalán fizet, a kártyaadat hozzánk nem jut el. Fizetésig a foglalás `pending`, és 35 percig fogja a helyet. Levél csak fizetés után megy.
+- `src/Payments.php` beszél a Stripe-pal, `src/Stripe.php` a hívó, a `checkouts` tábla a megkezdett fizetések. Más szolgáltatóhoz ezt a két fájlt kell cserélni.
+- Azt, hogy fizetett-e, mindig a Stripe-tól kérdezzük meg: a visszatéréskor (`../fizetes/`), a Stripe értesítésekor (`../api/fizetes.php`), és 2 percenként, amikor valaki megnyitja az órarendet vagy az oktatói oldalt. A Stripe felületén a webhook címe `https://enidombeaval.hu/api/fizetes.php`, eseményei `checkout.session.completed` és `checkout.session.expired`. Webhook nélkül is működik, csak lassabban veszi észre, ha a vendég fizetés után becsukta az ablakot.
+- Visszajáró óradíj: az Órák lapon, a lemondott vendégnél gomb küldi vissza a kártyára. Bérlet árát (elállás) a Stripe felületén kell visszaküldeni, utána a bérlet egyenlegét 0-ra állítani.
+- `payments.source`: `stripe` = valódi, `stripe-proba` = próbafizetés, nem jött pénz.
+- A próba és az élő oldal közös adatbázist használ: a próbafizetéssel vett bérlet és foglalás az élő oldalon is látszik, ezért próba után törölni kell: `sql/probafizetesek-torlese.sql`.
 
 ## Levelek
 
@@ -73,7 +83,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 1. PHP 8.0 vagy újabb a Rackhoston.
 2. GitHubon a `foglalas-alapok` ág letöltése ZIP-ben, kicsomagolás.
-3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `2-emailek.sql`, `3-megjelenes.sql`, `4-fizetesi-mod.sql` és `5-berlet-lejarat.sql`.
+3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `2-emailek.sql`, `3-megjelenes.sql`, `4-fizetesi-mod.sql`, `5-berlet-lejarat.sql` és `6-online-fizetes.sql`.
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
@@ -86,7 +96,6 @@ A `.github/workflows/proba.yml` feltölti az ágat a `proba` mappába, ha egy `c
 
 ### Élesítés
 
-0. Az online fizetés be van kötve, vagy a választása el van rejtve (`orarend.html`, `berlet.html`).
 1. Az `adatkezeles.html` és az `aszf.html` `[EGYEZTETNI]` részeinek kitöltése. Amíg ilyen van benne, nem mehet a `main`-be.
 2. Az oktató ellenőrzi az órarendet az oktatói oldalon, és jóváhagyja a levelek szövegét. A `mail` részben a végleges küldő cím szerepel.
 3. phpMyAdmin, Exportálás: biztonsági mentés.
@@ -102,5 +111,5 @@ Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin
 
 ## Teszt
 
-Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` + `4-fizetesi-mod.sql` + `5-berlet-lejarat.sql` betöltése, majd
+Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` + `4-fizetesi-mod.sql` + `5-berlet-lejarat.sql` + `6-online-fizetes.sql` betöltése, majd
 `TEST_DSN='mysql:host=...;dbname=...;charset=utf8mb4' TEST_USER=... TEST_PASSWORD=... php foglalas/tests/run.php`

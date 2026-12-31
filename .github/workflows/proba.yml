@@ -92,3 +92,8 @@ jobs:
           done
           k=$(kod oktato/); echo "oktato/: $k"; test "$k" = 200
           k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403
+          k=$(kod api/fizetes.php); echo "api/fizetes.php: $k $(head -c 100 "$RUNNER_TEMP/valasz")"; test "$k" = 200; grep -q '^{"online":' "$RUNNER_TEMP/valasz"
+          k=$(curl -sS -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 90 "$oldal/api/fizetes.php?ellenorzes=1"); echo "Stripe: $k $(head -c 300 "$RUNNER_TEMP/valasz")"
+          if grep -q '"test":true' "$RUNNER_TEMP/valasz"; then grep -q '"stripe":"ok"' "$RUNNER_TEMP/valasz"; fi
+          k=$(kod api/orarend.php); echo "api/orarend.php: $k"; test "$k" = 200
+          k=$(kod foglalas/config.php); echo "foglalas/config.php: $k (403 a jó)"; test "$k" = 403

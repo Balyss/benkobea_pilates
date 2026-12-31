@@ -5,6 +5,7 @@ require_once __DIR__ . '/src/Studio.php';
 require_once __DIR__ . '/src/Qr.php';
 require_once __DIR__ . '/src/Letters.php';
 require_once __DIR__ . '/src/Outbox.php';
+require_once __DIR__ . '/src/Payments.php';
 
 function config(): array
 {
@@ -40,14 +41,36 @@ function mailConfig(): ?array
         + ['host' => 'smtp.rackhost.hu', 'port' => 465, 'reply_to' => $m['user'], 'notify' => $m['user'], 'site' => 'https://enidombeaval.hu'];
 }
 
+/** Az almappa (pl. /proba) a futó fájl helyéből adódik; az élő oldalon üres. */
+function siteFolder(): string
+{
+    return rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/x/x', 2)), '/.');
+}
+
+/** A weboldal címe. Nem a kérés Host fejlécéből vesszük, mert azt a látogató is átírhatná. */
+function siteUrl(): string
+{
+    return rtrim((config()['mail']['site'] ?? '') ?: 'https://enidombeaval.hu', '/') . siteFolder();
+}
+
+/** 'live', 'test' vagy null, ha nincs online fizetés. Próbakulccsal az élő oldalon nem lehet fizetni. */
+function paymentMode(): ?string
+{
+    $mode = preg_match('/^(?:sk|rk)_(live|test)_/', trim(config()['stripe']['secret_key'] ?? ''), $m) ? $m[1] : null;
+    return $mode === 'test' && siteFolder() === '' ? null : $mode;
+}
+
+function payments(): Payments
+{
+    $mode = paymentMode() ?? throw new RuleViolation('card_off');
+    return new Payments(studio(), new Stripe(trim(config()['stripe']['secret_key'])), siteUrl(), $mode === 'live');
+}
+
 /** Várólistára teszi az eseményhez tartozó levelet; a küldés a sendQueuedMail dolga. */
 function queueLetter(string $event, array $data): void
 {
-    // A címet nem a kérés Host fejlécéből vesszük, mert azt a látogató is átírhatná.
-    // Az almappa (pl. /proba) viszont a futó fájl helyéből adódik.
-    $folder = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/x/x', 2)), '/.');
     $mail = mailConfig();
-    $letters = new Letters(rtrim($mail['site'], '/') . $folder);
+    $letters = new Letters(siteUrl());
     $outbox = new Outbox(db());
     if ($event === 'withdrawal') {
         $outbox->add($letters->withdrawalNotice($data, $mail['notify']));
@@ -60,7 +83,7 @@ function queueLetter(string $event, array $data): void
         $outbox->add($letters->cancelNotice($data, $mail['notify']));
     } elseif ($event === 'booked' && $data['by_guest']) {
         $outbox->add($letters->bookingNotice($data, $mail['notify']));
-    } elseif ($event === 'pass_ordered') {
+    } elseif ($event === 'pass_ordered' || ($event === 'pass_paid' && ($data['online_now'] ?? false))) {
         $outbox->add($letters->orderNotice($data, $mail['notify']));
     }
 }
@@ -105,12 +128,9 @@ function smtpSender(): Closure
     };
 }
 
-/** Lezárja a választ a látogató felé, hogy ne kelljen a levélküldésre várnia, majd küld. */
-function sendQueuedMail(): void
+/** Lezárja a választ a látogató felé, hogy a háttérmunkára ne kelljen várnia. */
+function finishResponse(): void
 {
-    if (!mailConfig()) {
-        return;
-    }
     ignore_user_abort(true);
     set_time_limit(180);
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -120,6 +140,22 @@ function sendQueuedMail(): void
         fastcgi_finish_request();
     } elseif (function_exists('litespeed_finish_request')) {
         litespeed_finish_request();
+    }
+}
+
+/** A válasz után: függő online fizetések ellenőrzése, majd a várakozó levelek kiküldése. */
+function sendQueuedMail(): void
+{
+    finishResponse();
+    if (paymentMode()) {
+        try {
+            payments()->sweep();
+        } catch (Throwable $e) {
+            error_log((string) $e);
+        }
+    }
+    if (!mailConfig()) {
+        return;
     }
     try {
         (new Outbox(db()))->flush(smtpSender());

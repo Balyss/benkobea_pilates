@@ -307,7 +307,7 @@ button { font-family: inherit; cursor: pointer; }
   border-color: var(--sage-deep);
   background: var(--sage-light);
 }
-.payment-option input[type="radio"] { accent-color: var(--sage-deep); width: 16px; height: 16px; }
+.payment-option input[type="radio"] { appearance: auto; flex: none; padding: 0; accent-color: var(--sage-deep); width: 16px; height: 16px; }
 .payment-label { font-size: 14px; font-weight: 500; }
 .success-box {
   display: none; background: var(--sage-light); border: 1px solid rgba(78,122,96,0.2);

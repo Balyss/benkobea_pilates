@@ -17,14 +17,19 @@ jsonEndpoint(function () {
     if (studio()->recentBookings(inputText($in, 'email', 190) ?? '') >= 20) {
         throw new RuleViolation('too_many');
     }
-    studio()->orderPass(
+    $method = ($in['payment'] ?? '') === 'card' ? 'card' : 'cash';
+    $payments = $method === 'card' ? payments() : null;
+    $p = studio()->orderPass(
         (int) ($in['typeId'] ?? 0),
         inputText($in, 'name', 120) ?? '',
         inputText($in, 'email', 190) ?? '',
         inputText($in, 'phone', 40),
-        ($in['payment'] ?? '') === 'card' ? 'card' : 'cash',
+        $method,
         true,
     );
+    if ($payments) {
+        return ['payUrl' => $payments->start(studio()->checkout((int) $p['id'], 'pass_id'))];
+    }
     return ['ok' => true, 'email' => mailConfig() !== null];
 });
 sendQueuedMail();
