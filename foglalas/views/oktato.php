@@ -204,7 +204,7 @@ function sessionCard(array $s, array $passes, bool $open): void
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Oktatói oldal</title>
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="../style.css?v=8">
   <style>
     main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
     h1 { font-size: 26px; margin-bottom: 12px; }

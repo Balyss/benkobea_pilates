@@ -68,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Elállás a szerződéstől – Énidőm Beával Pilates</title>
-  <link rel="stylesheet" href="../style.css?v=6">
+  <link rel="stylesheet" href="../style.css?v=8">
   <link rel="icon" href="../favicon.ico" type="image/x-icon">
   <style>
     main { max-width: 520px; margin: 0 auto; padding: 40px 20px 60px; }
