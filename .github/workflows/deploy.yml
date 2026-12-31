@@ -78,3 +78,4 @@ jobs:
           k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403
           k=$(kod api/orarend.php); echo "api/orarend.php: $k"; test "$k" = 200
           echo "órák száma: $(jq length "$RUNNER_TEMP/valasz")"
+          k=$(kod api/fizetes.php); echo "api/fizetes.php: $k $(head -c 100 "$RUNNER_TEMP/valasz")"; test "$k" = 200; grep -q '^{"online":' "$RUNNER_TEMP/valasz"

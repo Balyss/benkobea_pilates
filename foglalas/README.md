@@ -49,7 +49,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Azt, hogy fizetett-e, mindig a Stripe-tól kérdezzük meg: a visszatéréskor (`../fizetes/`), a Stripe értesítésekor (`../api/fizetes.php`), és 2 percenként, amikor valaki megnyitja az órarendet vagy az oktatói oldalt. A Stripe felületén a webhook címe `https://enidombeaval.hu/api/fizetes.php`, eseményei `checkout.session.completed` és `checkout.session.expired`. Webhook nélkül is működik, csak lassabban veszi észre, ha a vendég fizetés után becsukta az ablakot.
 - Visszajáró óradíj: az Órák lapon, a lemondott vendégnél gomb küldi vissza a kártyára. Bérlet árát (elállás) a Stripe felületén kell visszaküldeni, utána a bérlet egyenlegét 0-ra állítani.
 - `payments.source`: `stripe` = valódi, `stripe-proba` = próbafizetés, nem jött pénz.
-- A próba és az élő oldal közös adatbázist használ: a próbafizetéssel vett bérlet és foglalás az élő oldalon is látszik, ezért próba után törölni kell.
+- A próba és az élő oldal közös adatbázist használ: a próbafizetéssel vett bérlet és foglalás az élő oldalon is látszik, ezért próba után törölni kell: `sql/probafizetesek-torlese.sql`.
 
 ## Levelek
 
