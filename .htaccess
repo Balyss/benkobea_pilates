@@ -1,0 +1,7 @@
+# A böngésző minden megnyitáskor kérdezze meg, van-e újabb változat.
+# Enélkül napokig a régi, elmentett oldalt mutathatja.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|css|js)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
