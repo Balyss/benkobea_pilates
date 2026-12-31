@@ -327,8 +327,30 @@ $fail = fn () => throw new RuntimeException('SMTP hiba');
 $fb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1);
 $outbox->flush($fail);
 check('küldési hiba: a foglalás megvan, a levél várakozik', ['confirmed', 1, 0], [$fb['status'], count($outbox->failed()), count($take())]);
-$outbox->retry();
-check('újraküldés', [1, 0], [count($take()), count($outbox->failed())]);
+$db->exec("UPDATE emails SET next_try_at = '2000-01-01'");
+check('sikertelen levél később magától újra megy', [1, 0], [count($take()), count($outbox->failed())]);
+
+// Megszakadt küldés: a levél talán elment, ezért magától nem mehet ki újra
+$mailId = $m->addSession(2, $local('+5 days 18:00'), 60, 20, 2500)['id'];
+$lastMail = fn () => (int) ($outbox->failed()[0]['id'] ?? 0);
+foreach (['ismeretlen kimenetel' => fn () => throw new UnknownOutcome('nincs válasz'), 'leállt folyamat' => null] as $what => $how) {
+    $m->book($mailId, key16(), 'Dóra', 'dora@example.com', 1);
+    $how ? $outbox->flush($how) : $db->exec("UPDATE emails SET attempts = 1, next_try_at = NOW() + INTERVAL 1 DAY");
+    check("$what: a most küldött levél még nem látszik elakadtnak", 0, count($outbox->failed()));
+    $db->exec("UPDATE emails SET next_try_at = '2000-01-01'");
+    check("$what: nem megy ki újra, de látszik", [0, 1, 1], [count($take()), count($outbox->failed()), (int) $outbox->failed()[0]['unknown']]);
+    $outbox->retry($lastMail());
+    check("$what: gombbal újraküldhető", [1, 0], [count($take()), count($outbox->failed())]);
+}
+$m->book($mailId, key16(), 'Dóra', 'dora@example.com', 1);
+$db->exec('UPDATE emails SET created_at = created_at - INTERVAL 2 DAY');
+check('egy napnál régebbi levél nem megy ki, de látszik', [0, 1], [count($take()), count($outbox->failed())]);
+$outbox->retry($lastMail());
+check('régi levél gombbal elküldhető', [1, 0], [count($take()), count($outbox->failed())]);
+$m->book($mailId, key16(), 'Dóra', 'dora@example.com', 1);
+$outbox->flush($fail);
+$outbox->drop($lastMail());
+check('elakadt levél törölhető', 0, (int) $scalar('SELECT COUNT(*) FROM emails'));
 $db->exec('RENAME TABLE emails TO emails_x');
 check('hiányzó emails tábla mellett is lehet foglalni', 'ok', code(fn () => $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1)));
 $db->exec('RENAME TABLE emails_x TO emails');

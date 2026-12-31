@@ -168,8 +168,8 @@ function perform(string $action, int $id): string
             }
             return 'A próbalevél elment ide: ' . $c['user'];
         case 'mail_retry':
-            (new Outbox(db()))->retry();
-            return 'Újra megpróbálom elküldeni a leveleket. Frissítsd az oldalt fél perc múlva!';
+            (new Outbox(db()))->retry($id);
+            return 'Újra megpróbálom elküldeni a levelet. Frissítsd az oldalt fél perc múlva!';
         case 'mail_drop':
             (new Outbox(db()))->drop($id);
             return 'A levél törölve, nem küldöm el.';

@@ -93,7 +93,15 @@ function smtpSender(): Closure
         $m->Subject = $mail['subject'];
         $m->msgHTML($mail['html']); // a levélbe írt QR-képet csatolt képpé alakítja, mert a Gmail csak azt mutatja meg
         $m->AltBody = $mail['text'];
-        $m->send();
+        try {
+            $m->send();
+        } catch (PHPMailer\PHPMailer\Exception $e) {
+            // A levél tartalma már elment, de a kiszolgáló válasza nem jött meg: lehet, hogy kézbesítette.
+            if (str_contains($m->ErrorInfo, 'data not accepted') && !str_contains($m->ErrorInfo, 'SMTP code')) {
+                throw new UnknownOutcome($m->ErrorInfo);
+            }
+            throw $e;
+        }
     };
 }
 

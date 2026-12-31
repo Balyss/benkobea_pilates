@@ -11,3 +11,4 @@
 2026-12-31 11: a menüpontok és a Foglalj helyet gomb egy vonalban
 2026-12-31 12: aktív és nem aktív bérletek külön az oktatói oldalon
 2026-12-31 13: az oktató egy hónapra előre látja az órákat
+2026-12-31 14: megszakadt vagy egy napnál régebbi levél nem megy ki magától újra

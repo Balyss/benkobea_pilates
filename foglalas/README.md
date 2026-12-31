@@ -46,6 +46,7 @@ Levél megy: foglaláskor, lemondáskor (a vendégnek és a `notify` címre), ha
 
 - A levél a foglalással egy tranzakcióban kerül a várólistára, és csak utána megy ki. Küldési hiba a foglalást nem érinti.
 - A sikertelen levél 10 perc múlva újra sorra kerül (legfeljebb 6 próba), amikor valaki foglal, lemond vagy az oktatói oldalt nézi. Az oktatói oldal kiírja, mi nem ment ki és miért.
+- Magától nem megy ki újra az a levél, amelynek a küldése közben megszakadt (lehet, hogy már megérkezett), és az egy napnál régebbi sem. Ezek az oktatói oldalon látszanak, és onnan lehet őket újraküldeni vagy törölni.
 - Elküldés után a levél sora törlődik az adatbázisból.
 - Beállítás: a `config.php` `mail` része. Amíg a `user` vagy a `password` üres, nem készül levél. A küldő cím cseréjéhez csak ezt a részt kell átírni (`user`, `password`, `host`).
 - A küldő egy rackhostos postafiók: `smtp.rackhost.hu`, 465. A domainnél be kell kapcsolni a DKIM-et (Emailek, Részletek, Beállítások, Haladó), különben a Gmail visszautasíthatja a leveleket. A küldést az oktatói oldalon a Beállítások, Próbalevél küldése gomb ellenőrzi.

@@ -279,11 +279,12 @@ function passCard(array $p, bool $active): void
   <nav class="tabs"><?php foreach (TABS as $key => $label): ?><a href="./?lap=<?= $key ?>"<?= $key === $tab && !$passToken && !$bookingToken ? ' aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?></nav>
 
   <?php if ($failedMail): ?>
-    <details class="card"><summary><strong><?= count($failedMail) ?> levél nem ment ki</strong></summary>
+    <details class="card"><summary><strong><?= count($failedMail) ?> levél elakadt</strong></summary>
       <p>A foglalások rendben vannak, csak az értesítő levelek akadtak el.</p>
-      <?php foreach ($failedMail as $m): ?><div class="guest"><strong><?= h($m['recipient']) ?></strong><small><?= h($m['subject']) ?></small><small>Hiba: <?= h($m['last_error']) ?></small>
-        <?= form('mail_drop', (int) $m['id'], 0, 'Biztosan törlöd ezt a levelet? A vendég nem kapja meg.') ?><button class="danger">Levél törlése</button></form></div><?php endforeach ?>
-      <?= form('mail_retry') ?><button>Küldés újra</button></form></details>
+      <?php foreach ($failedMail as $m): ?><div class="guest"><strong><?= h($m['recipient']) ?></strong><small><?= h($m['subject']) ?></small><small>Készült: <?= h(when($m['created_at'])) ?></small>
+        <small><?= $m['unknown'] ? 'Lehet, hogy már megérkezett, mert a küldés közben megszakadt. Ha újraküldöd, a vendég kétszer is megkaphatja.' : ($m['last_error'] ? 'Hiba: ' . h($m['last_error']) : 'Egy napnál régebbi, ezért magától már nem megy ki.') ?></small>
+        <div class="row"><?= form('mail_retry', (int) $m['id']) ?><button style="margin-top:12px">Küldés újra</button></form>
+        <?= form('mail_drop', (int) $m['id'], 0, 'Biztosan törlöd ezt a levelet? A vendég nem kapja meg.') ?><button class="danger">Levél törlése</button></form></div></div><?php endforeach ?></details>
   <?php endif ?>
 
   <?php if ($passToken):
