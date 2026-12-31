@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
   <title>Bérletek – Énidőm Beával Pilates</title>
   <meta name="description" content="Vásárolj Pilates bérletet Benkő Beától. 1 alkalmas, 5 alkalmas és 10 alkalmas bérletek.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=8">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     .berlet-grid {
@@ -164,7 +164,7 @@
       line-height: 1.7;
     }
 
-    /* Placeholder gomb ha nincs m.g Stripe link */
+    /* Ez látszik, amíg a bérlet nem rendelhető */
     .no-stripe {
       display: block;
       width: 100%;
@@ -220,7 +220,7 @@
 
   <div class="page-header reveal">
     <h1>Bérletek</h1>
-    <p>Válassz bérletet és fizess online — utána már csak mozogni kell!</p>
+    <p>Válassz bérletet, és fizess online vagy a helyszínen. Utána már csak mozogni kell!</p>
   </div>
 
   <div class="berlet-grid">
@@ -234,14 +234,10 @@
       <div class="berlet-price-sub">/ alkalom</div>
       <ul class="berlet-features">
         <li>1 Pilates óra bármelyik helyszínen</li>
-        <li>Nincs lejárati idő</li>
+        <li>A kifizetéstől 1 évig érvényes</li>
         <li>Azonnali visszaigazolás emailben</li>
       </ul>
-      <!--
-        HA MEGVAN A STRIPE LINK, cseréld ki ezt a gombot:
-        <a href="STRIPE_LINK_IDE" class="berlet-btn" target="_blank">Megveszem →</a>
-      -->
-      <span class="no-stripe">Hamarosan elérhető</span>
+      <span class="no-stripe" data-credits="1">Hamarosan elérhető</span>
     </div>
 
     <!-- 5 ALKALMAS -->
@@ -254,35 +250,27 @@
       <div class="berlet-price-sub">2 500 Ft / alkalom</div>
       <ul class="berlet-features">
         <li>5 Pilates óra bármelyik helyszínen</li>
-        <li>Nincs lejárati idő</li>
+        <li>A kifizetéstől 1 évig érvényes</li>
         <li>Azonnali visszaigazolás emailben</li>
         <li>Alkalmak nyomon követése</li>
       </ul>
-      <!--
-        HA MEGVAN A STRIPE LINK, cseréld ki ezt a gombot:
-        <a href="STRIPE_LINK_IDE" class="berlet-btn" target="_blank">Megveszem →</a>
-      -->
-      <span class="no-stripe">Hamarosan elérhető</span>
+      <span class="no-stripe" data-credits="5">Hamarosan elérhető</span>
     </div>
 
     <!-- 10 ALKALMAS -->
     <div class="berlet-card reveal">
       <div class="berlet-icon">💪</div>
       <div class="berlet-name">10 alkalmas</div>
-      <div class="berlet-desc">Hosszú távú elköteleződés — a legjobb ár-érték arány.</div>
+      <div class="berlet-desc">Hosszú távú elköteleződés — sokáig nem kell újat venned.</div>
       <div class="berlet-price">25 000 Ft</div>
       <div class="berlet-price-sub">2 500 Ft / alkalom</div>
       <ul class="berlet-features">
         <li>10 Pilates óra bármelyik helyszínen</li>
-        <li>Nincs lejárati idő</li>
+        <li>A kifizetéstől 1 évig érvényes</li>
         <li>Azonnali visszaigazolás emailben</li>
         <li>Alkalmak nyomon követése</li>
       </ul>
-      <!--
-        HA MEGVAN A STRIPE LINK, cseréld ki ezt a gombot:
-        <a href="STRIPE_LINK_IDE" class="berlet-btn" target="_blank">Megveszem →</a>
-      -->
-      <span class="no-stripe">Hamarosan elérhető</span>
+      <span class="no-stripe" data-credits="10">Hamarosan elérhető</span>
     </div>
 
   </div>
@@ -292,7 +280,8 @@
     <div class="notion-info-icon">ℹ️</div>
     <div>
       <h3>Hogyan működik a bérlet?</h3>
-      <p>Vásárlás után emailben visszaigazolást kapsz. Az órákon Beánál kell jelezni hogy bérleted van — ő nyilvántartja hány alkalmad maradt. A bérlethez nincs lejárati idő, bármelyik helyszínen felhasználható.</p>
+      <p>A bérletet online vagy a helyszínen fizetheted ki. Fizetés után emailben kapsz egy QR-kódot, ezt mutasd meg Beának az órán, és ő látja, hány alkalmad maradt. A bérlet a kifizetés napjától 1 évig érvényes, és bármelyik helyszínen felhasználható. A lejáratkor megmaradt alkalmak elvesznek.</p>
+      <p style="margin-top:10px">Meggondoltad magad? A weboldalon rendelt bérlettől 14 napon belül indoklás nélkül elállhatsz: <a href="elallas/" style="color: var(--sage-deep); text-decoration: underline;">Elállás a szerződéstől</a></p>
     </div>
   </div>
 
@@ -306,13 +295,58 @@
 
 </div>
 
+<!-- BÉRLET RENDELÉSE -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal()" aria-label="Bezárás">✕</button>
+    <h2>Bérlet vásárlása</h2>
+    <div class="modal-session-info">
+      <strong id="passName">—</strong>
+      <span id="passPrice">—</span>
+    </div>
+    <div class="form-group">
+      <label for="pName">Teljes neve <span class="req">*</span></label>
+      <input type="text" id="pName" placeholder="pl. Kovács Anna">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label for="pEmail">Email cím <span class="req">*</span></label>
+        <input type="email" id="pEmail" placeholder="anna@email.hu">
+      </div>
+      <div class="form-group">
+        <label for="pPhone">Telefonszám</label>
+        <input type="tel" id="pPhone" placeholder="+36 XX XXX XXXX">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Fizetési mód</label>
+      <div class="payment-options">
+        <label class="payment-option">
+          <input type="radio" name="passPayment" id="passCash" value="cash" checked>
+          <span class="payment-label">💵 Helyben fizetés (készpénz)</span>
+        </label>
+        <label class="payment-option">
+          <input type="radio" name="passPayment" id="passCard" value="card">
+          <span class="payment-label">💳 Online fizetés (bankkártya)</span>
+        </label>
+      </div>
+    </div>
+    <label class="form-legal form-check"><input type="checkbox" id="passConsent">
+      <span>Kérem, hogy a bérletet fizetés után rögtön használhassam. Tudom, hogy ha 14 napon belül elállok, a már felhasznált alkalmak árát ki kell fizetnem, és ha minden alkalmat felhasználtam, már nem állhatok el. <span class="req">*</span></span></label>
+    <p class="form-legal">A megrendeléssel elfogadod az <a href="aszf.html" target="_blank">ÁSZF-et</a>. Az adataidat az <a href="adatkezeles.html" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük.</p>
+    <button class="form-submit" id="passSubmit" onclick="submitPass()">Megrendelés fizetési kötelezettséggel →</button>
+    <div class="success-box" id="passSuccess" role="status"></div>
+  </div>
+</div>
+
 <footer class="footer">
   <div class="container">
     <strong>Benkő Bea</strong> – Pilates · Gerinc Trainer · Senior Trainer<br>
     <span style="margin-top:6px;display:block">© 2026 · Minden jog fenntartva</span>
     <div style="margin-top: 15px;">
         <a href="aszf.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">ÁSZF</a>
-        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline;">Adatkezelési tájékoztató</a>
+        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">Adatkezelési tájékoztató</a>
+        <a href="elallas/" style="color: inherit; text-decoration: underline;">Elállás a szerződéstől</a>
     </div>
     <div style="margin-top: 20px; text-align: center;">
         <img src="kepek/stripe-badge.png" alt="Stripe Payment" style="height: 40px;">
@@ -320,6 +354,6 @@
   </div>
 </footer>
 
-<script src="script.js"></script>
+<script src="script.js?v=7"></script>
 </body>
 </html>

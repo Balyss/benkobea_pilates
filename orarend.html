@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
   <title>Órarend – Benkő Bea Pilates</title>
   <meta name="description" content="Aktuális Pilates órák és szabad helyek.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=8">
   <!-- Stripe Pixel -->
   <script>
     // Stripe tracking code
@@ -92,33 +92,30 @@
       </div>
     </div>
     <div class="form-group">
-      <label>Résztvevők száma</label>
-      <select id="fParticipants">
-        <option value="1">1 fő</option>
-        <option value="2">2 fő</option>
-        <option value="3">3 fő</option>
-      </select>
-    </div>
-    <div class="form-group">
       <label>Fizetési mód</label>
       <div class="payment-options">
         <label class="payment-option">
           <input type="radio" name="payment" id="paymentCash" value="cash" checked>
-          <span class="payment-label">💵 Helyszínen készpénz</span>
+          <span class="payment-label">💵 Helyben fizetés (készpénz)</span>
         </label>
-        <label class="payment-option" id="paymentCard" style="display:none">
-          <input type="radio" name="payment" id="paymentCardRadio" value="card">
-          <span class="payment-label">💳 Online kártyás fizetés</span>
+        <label class="payment-option">
+          <input type="radio" name="payment" id="paymentCard" value="card">
+          <span class="payment-label">💳 Online fizetés (bankkártya)</span>
+        </label>
+        <label class="payment-option" id="paymentPass" style="display:none">
+          <input type="radio" name="payment" id="paymentPassRadio" value="pass">
+          <span class="payment-label">🎟 Bérletből</span>
         </label>
       </div>
     </div>
     <div class="form-group">
       <label>Megjegyzés</label>
-      <textarea id="fNote" placeholder="Bármilyen kérdés, kérés..."></textarea>
+      <textarea id="fNote" placeholder="Kérdés, kérés... Egészségi adatot ne írj ide, azt az óra előtt mondd el Beának."></textarea>
     </div>
 
+    <p class="form-legal">A foglalással elfogadod az <a href="aszf.html" target="_blank">ÁSZF-et</a>. Az adataidat az <a href="adatkezeles.html" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük. Díjmentesen az óra előtt 24 óráig mondhatod le.</p>
     <button class="form-submit" id="submitBtn" onclick="submitBooking()">
-      Foglalás küldése →
+      Foglalás fizetési kötelezettséggel →
     </button>
     <div class="success-box" id="successBox">
       ✓ Köszönöm! Hamarosan visszaigazolom a foglalásodat.
@@ -133,7 +130,8 @@
     <span style="margin-top:6px;display:block">© 2026 · Minden jog fenntartva</span>
     <div style="margin-top: 15px;">
         <a href="aszf.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">ÁSZF</a>
-        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline;">Adatkezelési tájékoztató</a>
+        <a href="adatkezeles.html" style="color: inherit; text-decoration: underline; margin-right: 15px;">Adatkezelési tájékoztató</a>
+        <a href="elallas/" style="color: inherit; text-decoration: underline;">Elállás a szerződéstől</a>
     </div>
     <div style="margin-top: 20px; text-align: center;">
         <img src="kepek/stripe-badge.png" alt="Stripe Payment" style="height: 40px;">
@@ -141,6 +139,6 @@
   </div>
 </footer>
 
-<script src="script.js"></script>
+<script src="script.js?v=8"></script>
 </body>
 </html>

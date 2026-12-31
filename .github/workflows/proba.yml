@@ -1,0 +1,81 @@
+name: Próbaoldal feltöltése
+
+# Csak a tárhely proba mappájába tölt, az élő oldalhoz nem nyúl.
+# Akkor indul, ha egy claude/ ágon változik a .github/proba-feltoltes.txt.
+# A repó nyilvános, ezért a napló is: ide semmi titkosat nem szabad kiírni.
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - .github/proba-feltoltes.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probaoldal
+
+jobs:
+  proba:
+    runs-on: ubuntu-latest
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ellenőrzés feltöltés előtt
+        run: |
+          set -euo pipefail
+          # Ha a foglalas mappa eltűnne a repóból, a feltöltő a szerveren is
+          # törölné, a config.php-val együtt.
+          test -f foglalas/bootstrap.php && test -f foglalas/.htaccess
+          test ! -e foglalas/config.php
+          cat > "$RUNNER_TEMP/ftp.sh" <<'SH'
+          # Méret és dátum egy szerveren lévő fájlról, letöltés nélkül.
+          adat() {
+            printf 'user = "%s:%s"\n' "$(esc "$FTP_USERNAME")" "$(esc "$FTP_PASSWORD")" |
+              curl -sS --fail --max-time 60 --retry 2 -K - --head "ftp://$FTP_SERVER/%2F$1"
+          }
+          esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+          SH
+          . "$RUNNER_TEMP/ftp.sh"
+          for f in index.html proba/oktato/index.php proba/foglalas/config.php; do
+            adat "$f" > "$RUNNER_TEMP/adat" || { echo "::error::Nem érhető el a szerveren: $f. Nem történt feltöltés."; exit 1; }
+            grep -qi '^content-length: [1-9]' "$RUNNER_TEMP/adat" || { echo "::error::Üres vagy hiányzik: $f. Nem történt feltöltés."; exit 1; }
+            echo "megvan: $f"
+          done
+          adat index.html > "$RUNNER_TEMP/elo-elotte"
+          adat proba/foglalas/config.php > "$RUNNER_TEMP/config-elotte"
+
+      - name: Feltöltés a proba mappába
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./
+          server-dir: /proba/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            foglalas/config.php
+            foglalas/tests/**
+
+      - name: Ellenőrzés feltöltés után
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/ftp.sh"
+          adat index.html | cmp - "$RUNNER_TEMP/elo-elotte"
+          adat proba/foglalas/config.php | cmp - "$RUNNER_TEMP/config-elotte"
+          echo "az élő index.html és a próba config.php változatlan"
+          oldal=https://enidombeaval.hu/proba
+          kod() { curl -sSL -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 60 "$oldal/$1?v=$GITHUB_RUN_ID"; }
+          for f in script.js orarend.html berlet.html; do
+            k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
+          done
+          k=$(kod oktato/); echo "oktato/: $k"; test "$k" = 200
+          k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403

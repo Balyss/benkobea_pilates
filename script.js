@@ -4,85 +4,31 @@
 
 
 /* ====================================================
-   1. IDŐPONTOK SZERKESZTÉSE
+   1. ÓRÁK BETÖLTÉSE A SZERVERRŐL
+   Az órarend, az árak és a szabad helyek az adatbázisban vannak.
    ==================================================== */
 
-const SESSIONS = [
-  {
-    id: 1,
-    location: "Pilates Nyírpazony",
-    date: "2027-06-15",
-    startTime: "09:00",
-    durationMin: 60,
-    priceHuf: 2500,
-    maxSpots: 15,
-    bookedSpots: 0,
-  },
-  {
-    id: 2,
-    location: "Pilates Human-Net Ház",
-    date: "2027-06-10",
-    startTime: "10:00",
-    durationMin: 60,
-    priceHuf: 2500,
-    maxSpots: 22,
-    bookedSpots: 5,
-  },
-  {
-    id: 3,
-    location: "Pilates Rozsrétszőlő",
-    date: "2027-06-09",
-    startTime: "17:30",
-    durationMin: 60,
-    priceHuf: 2500,
-    maxSpots: 15,
-    bookedSpots: 3,
-  },
-  {
-    id: 4,
-    location: "Pilates Mentorállás",
-    date: "2027-06-09",
-    startTime: "17:00",
-    durationMin: 60,
-    priceHuf: 2500,
-    maxSpots: 12,
-    bookedSpots: 4,
-  },
-];
+let SESSIONS = [];
 
-/*
-   STRIPE FIZETÉSI LINKEK
-   Ha megvan a Stripe fiókod, ide írd be az egyes
-   időpontokhoz tartozó Stripe Checkout linkeket.
-   Ha még nincs, hagyd üresen ("") – ilyenkor csak
-   a készpénzes opció jelenik meg.
-*/
-const STRIPE_LINKS = {
-  1: "", // Nyírpazony – pl. "https://checkout.stripe.com/pay/cs_live_xxx"
-  2: "", // Human-Net Ház
-  3: "", // Rozsrétszőlő
-  4: "", // Mentorállás
+async function loadSessions() {
+  const res = await fetch("api/orarend.php");
+  if (!res.ok) throw new Error("Órarend hiba: " + res.status);
+  SESSIONS = await res.json();
+}
+
+// Bérletes link: orarend.html#berlet=KÓD
+const PASS_TOKEN = new URLSearchParams(window.location.hash.slice(1)).get("berlet");
+
+const BOOKING_ERRORS = {
+  full:         "Sajnos közben elfogyott a szabad hely ezen az órán.",
+  closed:       "Erre az órára már nem lehet foglalni.",
+  bad_contact:  "Kérlek ellenőrizd a neved és az email címed!",
+  pass_invalid: "Ez a bérlet nem érvényes. Kérlek egyeztess Beával!",
+  pass_expired: "A bérleted az óra napján már nem érvényes.",
+  too_many:     "Ezzel az email címmel ma már sok foglalás érkezett. Kérlek írj vagy hívd fel Beát!",
+  no_consent:   "Kérlek pipáld be a gomb feletti nyilatkozatot!",
+  pass_empty:   "Nincs elég alkalom a bérleteden.",
 };
-
-
-/* ====================================================
-   2. SZABAD HELYEK (localStorage)
-   ==================================================== */
-
-function getExtraBooked(sessionId) {
-  const data = JSON.parse(localStorage.getItem("bea_bookings") || "{}");
-  return data[sessionId] || 0;
-}
-
-function addBooking(sessionId, participants) {
-  const data = JSON.parse(localStorage.getItem("bea_bookings") || "{}");
-  data[sessionId] = (data[sessionId] || 0) + parseInt(participants);
-  localStorage.setItem("bea_bookings", JSON.stringify(data));
-}
-
-function getFreeSpots(session) {
-  return session.maxSpots - session.bookedSpots - getExtraBooked(session.id);
-}
 
 
 /* ====================================================
@@ -91,6 +37,7 @@ function getFreeSpots(session) {
 
 let activeFilter = "all";
 let selectedSession = null;
+let requestKey = null;
 
 const HU_DAYS   = ["vasárnap","hétfő","kedd","szerda","csütörtök","péntek","szombat"];
 const HU_MONTHS = ["január","február","március","április","május","június","július","augusztus","szeptember","október","november","december"];
@@ -107,12 +54,7 @@ function formatHUF(amount) {
 function buildFilterButtons() {
   const row = document.getElementById("filterRow");
   if (!row) return;
-  const locations = [
-    "Pilates Human-Net Ház",
-    "Pilates Nyírpazony",
-    "Pilates Rozsrétszőlő",
-    "Pilates Mentorállás",
-  ].filter(loc => SESSIONS.some(s => s.location === loc));
+  const locations = [...new Set(SESSIONS.map(s => s.location))];
 
   locations.forEach(loc => {
     const btn = document.createElement("button");
@@ -160,10 +102,11 @@ function renderSessions() {
     group.innerHTML = `<div class="day-label">${formatDate(date)}</div>`;
 
     sessions.forEach(s => {
-      const freeSpots = getFreeSpots(s);
+      const freeSpots = s.freeSpots;
       const isFull = freeSpots <= 0;
+      const canBook = !isFull && !s.cancelled;
       const row = document.createElement("div");
-      row.className = "session-row";
+      row.className = "session-row" + (s.cancelled ? " session-off" : "");
       row.innerHTML = `
         <div class="session-time">${s.startTime}</div>
         <div class="session-info">
@@ -171,10 +114,10 @@ function renderSessions() {
           <div class="session-meta">${s.durationMin} perc · ${formatHUF(s.priceHuf)}</div>
         </div>
         <div class="session-right">
-          <span class="badge ${isFull ? "badge-full" : "badge-free"}" id="badge-${s.id}">
-            ${isFull ? "Megtelt" : freeSpots + " szabad hely"}
+          <span class="badge ${canBook ? "badge-free" : "badge-full"}" id="badge-${s.id}">
+            ${s.cancelled ? "Ez az óra elmarad" : isFull ? "Megtelt" : freeSpots + " szabad hely"}
           </span>
-          ${!isFull ? `<button class="btn btn-primary btn-sm" onclick="openModal(${s.id})">Foglalás</button>` : ""}
+          ${canBook ? `<button class="btn btn-primary btn-sm" onclick="openModal(${s.id})">Foglalás</button>` : ""}
         </div>
       `;
       group.appendChild(row);
@@ -184,7 +127,15 @@ function renderSessions() {
   });
 }
 
-if (document.getElementById("sessionsList")) {
+async function initTimetable() {
+  try {
+    await loadSessions();
+  } catch (err) {
+    console.error(err);
+    document.getElementById("sessionsList").innerHTML =
+      '<div class="empty-state">Az órarend most nem tölthető be. Kérlek próbáld újra később!</div>';
+    return;
+  }
   buildFilterButtons();
   const params = new URLSearchParams(window.location.search);
   const preFilter = params.get("helyszin");
@@ -197,34 +148,50 @@ if (document.getElementById("sessionsList")) {
   renderSessions();
 }
 
+if (document.getElementById("sessionsList")) initTimetable();
+
 
 /* ====================================================
    4. FOGLALÁSI MODAL
    ==================================================== */
 
+// A fizetési kötelezettséget a gombnak kell jeleznie (45/2014. Korm. rendelet 15. §).
+const PASS_LABEL = "Megrendelés fizetési kötelezettséggel →";
+
+function bookingLabel() {
+  return document.getElementById("paymentPassRadio").checked
+    ? "Foglalás a bérletemből →" : "Foglalás fizetési kötelezettséggel →";
+}
+
+document.querySelectorAll('input[name="payment"]').forEach(r => r.addEventListener("change", () => {
+  const btn = document.getElementById("submitBtn");
+  if (!btn.disabled) btn.textContent = bookingLabel();
+}));
+
 function openModal(sessionId) {
   selectedSession = SESSIONS.find(s => s.id === sessionId);
   if (!selectedSession) return;
 
-  const freeSpots = getFreeSpots(selectedSession);
+  const freeSpots = selectedSession.freeSpots;
   document.getElementById("modalSessionName").textContent = selectedSession.location;
   document.getElementById("modalSessionDetails").textContent =
     `${formatDate(selectedSession.date)} · ${selectedSession.startTime} · ${freeSpots} szabad hely · ${formatHUF(selectedSession.priceHuf)}`;
 
-  // Kártyás fizetés csak ha van Stripe link
-  const hasStripe = !!STRIPE_LINKS[selectedSession.id];
-  document.getElementById("paymentCard").style.display = hasStripe ? "flex" : "none";
-  document.getElementById("paymentCash").checked = true;
+  // Bérletes fizetés csak bérletes linkről érkezve
+  document.getElementById("paymentPass").style.display = PASS_TOKEN ? "flex" : "none";
+  document.getElementById(PASS_TOKEN ? "paymentPassRadio" : "paymentCash").checked = true;
+
+  // Egy űrlaphoz egy kulcs: a dupla kattintás sem foglal kétszer
+  requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 
   // Form reset
   ["fName","fEmail","fPhone","fNote"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
-  document.getElementById("fParticipants").value = "1";
   document.getElementById("successBox").style.display = "none";
   document.getElementById("submitBtn").disabled = false;
-  document.getElementById("submitBtn").textContent = "Foglalás küldése →";
+  document.getElementById("submitBtn").textContent = bookingLabel();
 
   document.getElementById("modalOverlay").classList.add("open");
   document.body.style.overflow = "hidden";
@@ -244,35 +211,23 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal()
 
 
 /* ====================================================
-   5. EMAIL KÜLDÉS + FOGLALÁS MENTÉSE
+   5. FOGLALÁS MENTÉSE
    ==================================================== */
-
-const EMAILJS_SERVICE_ID  = "service_jvwyshj";
-const EMAILJS_TEMPLATE_ID = "template_hxxoxsj";
-const EMAILJS_PUBLIC_KEY  = "NzZH14UcrzzI98jCD";
-
-(function() {
-  const script = document.createElement("script");
-  script.src = "https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js";
-  script.onload = () => emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
-  document.head.appendChild(script);
-})();
 
 async function submitBooking() {
   const name         = document.getElementById("fName").value.trim();
   const email        = document.getElementById("fEmail").value.trim();
-  const participants = parseInt(document.getElementById("fParticipants").value);
-  const paymentCash  = document.getElementById("paymentCash").checked;
-  const paymentMethod = paymentCash ? "Helyszínen készpénz" : "Online kártyás fizetés";
+  const usePass      = document.getElementById("paymentPassRadio").checked;
+  const useCard      = document.getElementById("paymentCard").checked;
 
   if (!name || !email) {
     alert("Kérlek add meg a neved és email címed!");
     return;
   }
 
-  const freeSpots = getFreeSpots(selectedSession);
-  if (participants > freeSpots) {
-    alert(`Sajnos csak ${freeSpots} szabad hely maradt!`);
+  const freeSpots = selectedSession.freeSpots;
+  if (freeSpots < 1) {
+    alert(BOOKING_ERRORS.full);
     return;
   }
 
@@ -280,35 +235,129 @@ async function submitBooking() {
   btn.disabled = true;
   btn.textContent = "Küldés...";
 
-  const params = {
-    from_name:       name,
-    from_email:      email,
-    phone:           document.getElementById("fPhone").value.trim() || "—",
-    session_name:    selectedSession.location,
-    session_details: document.getElementById("modalSessionDetails").textContent,
-    participants:    participants,
-    payment_method:  paymentMethod,
-    note:            document.getElementById("fNote").value.trim() || "—",
-    to_email:        "balazsibalint2020@gmail.com",
-  };
-
+  let result;
   try {
-    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params);
-    addBooking(selectedSession.id, participants);
-    renderSessions();
-    document.getElementById("successBox").style.display = "block";
-    btn.textContent = "Elküldve ✓";
-
-    // Ha kártyás fizetést választott → nyisd meg a Stripe Checkout linket
-    if (!paymentCash && STRIPE_LINKS[selectedSession.id]) {
-      window.open(STRIPE_LINKS[selectedSession.id], "_blank");
+    const res = await fetch("api/foglalas.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: selectedSession.id,
+        requestKey, name, email,
+        phone: document.getElementById("fPhone").value.trim(),
+        note:  document.getElementById("fNote").value.trim(),
+        passToken: usePass ? PASS_TOKEN : null,
+        payment: useCard ? "card" : "cash",
+      }),
+    });
+    result = await res.json();
+    if (!res.ok) {
+      btn.disabled = false;
+      btn.textContent = bookingLabel();
+      alert(BOOKING_ERRORS[result.error] || "Hiba történt. Kérlek próbáld újra!");
+      return;
     }
   } catch (err) {
-    console.error("EmailJS hiba:", err);
+    console.error("Foglalási hiba:", err);
     btn.disabled = false;
-    btn.textContent = "Foglalás küldése →";
+    btn.textContent = bookingLabel();
     alert("Hiba történt. Kérlek próbáld újra!");
+    return;
   }
+
+  if (result.email) {
+    document.getElementById("successBox").textContent =
+      "✓ Köszönjük, a helyed le van foglalva! A visszaigazolást emailben küldjük. Ha pár percen belül nem látod, nézd meg a levélszemét mappát is.";
+  }
+  document.getElementById("successBox").style.display = "block";
+  btn.textContent = "Elküldve ✓";
+  try {
+    await loadSessions();
+    renderSessions();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+
+/* ====================================================
+   5/B. BÉRLET RENDELÉSE (berlet.html)
+   A gombok csak akkor jelennek meg, ha a bérletfajta árulható az adatbázisban.
+   ==================================================== */
+
+let selectedPass = null;
+
+async function initPasses() {
+  const res = await fetch("api/berlet.php");
+  if (!res.ok) throw new Error("Bérlet hiba: " + res.status);
+  const types = await res.json();
+  document.querySelectorAll("[data-credits]").forEach(slot => {
+    const type = types.find(t => t.credits === Number(slot.dataset.credits));
+    if (!type) return;
+    const btn = document.createElement("button");
+    btn.className = "berlet-btn";
+    btn.textContent = "Megveszem →";
+    btn.onclick = () => openPassModal(type);
+    slot.replaceWith(btn);
+  });
+}
+
+if (document.querySelector("[data-credits]")) initPasses().catch(err => console.error(err));
+
+function openPassModal(type) {
+  selectedPass = type;
+  document.getElementById("passName").textContent = `${type.credits} alkalmas bérlet`;
+  document.getElementById("passPrice").textContent = formatHUF(type.priceHuf);
+  document.getElementById("passCash").checked = true;
+  document.getElementById("passConsent").checked = false;
+  document.getElementById("passSuccess").style.display = "none";
+  const btn = document.getElementById("passSubmit");
+  btn.disabled = false;
+  btn.textContent = PASS_LABEL;
+  document.getElementById("modalOverlay").classList.add("open");
+  document.body.style.overflow = "hidden";
+}
+
+async function submitPass() {
+  const value = id => document.getElementById(id).value.trim();
+  if (!value("pName") || !value("pEmail")) {
+    alert("Kérlek add meg a neved és email címed!");
+    return;
+  }
+  if (!document.getElementById("passConsent").checked) {
+    alert(BOOKING_ERRORS.no_consent);
+    return;
+  }
+  const btn = document.getElementById("passSubmit");
+  btn.disabled = true;
+  btn.textContent = "Küldés...";
+  let error = "server";
+  let result = {};
+  try {
+    const res = await fetch("api/berlet.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        typeId: selectedPass.id, name: value("pName"), email: value("pEmail"), phone: value("pPhone"),
+        consent: true,
+        payment: document.getElementById("passCard").checked ? "card" : "cash",
+      }),
+    });
+    result = await res.json();
+    error = res.ok ? null : result.error;
+  } catch (err) {
+    console.error("Bérlet hiba:", err);
+  }
+  if (error) {
+    btn.disabled = false;
+    btn.textContent = PASS_LABEL;
+    alert(BOOKING_ERRORS[error] || "Hiba történt. Kérlek próbáld újra!");
+    return;
+  }
+  btn.textContent = "Elküldve ✓";
+  const box = document.getElementById("passSuccess");
+  box.textContent = "✓ Köszönjük, megkaptuk a rendelésedet! A bérletet fizetés után használhatod."
+    + (result.email ? " A részleteket emailben küldjük." : "");
+  box.style.display = "block";
 }
 
 

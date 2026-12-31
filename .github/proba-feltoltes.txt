@@ -1,0 +1,14 @@
+2026-12-29 1: egy foglalás egy főre szól
+2026-12-29 2: a vendégek két hétre előre látják az órákat
+2026-12-29 3: ÁSZF, adatkezelési tájékoztató, elállás a szerződéstől
+2026-12-29 4: az üzemeltető adatai az adatkezelési tájékoztatóban
+2026-12-29 5: a vendégadatok egy év után maguktól törlődnek
+2026-12-29 6: a foglalási értesítőt a saját levélküldő küldi, EmailJS nélkül
+2026-12-30 7: egyéni vállalkozói nyilvántartási szám az ÁSZF-ben
+2026-12-30 8: választható szerződés az elállási oldalon
+2026-12-30 9: mindenhol az info@enidombeaval.hu cím
+2026-12-31 10: egyéves bérletlejárat, elmaradó órák pirossal, heti óra törlése
+2026-12-31 11: a menüpontok és a Foglalj helyet gomb egy vonalban
+2026-12-31 12: aktív és nem aktív bérletek külön az oktatói oldalon
+2026-12-31 13: az oktató egy hónapra előre látja az órákat
+2026-12-31 14: megszakadt vagy egy napnál régebbi levél nem megy ki magától újra
