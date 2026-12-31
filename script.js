@@ -47,7 +47,7 @@ if (ONLINE_OPTIONS.length) {
     if (!state.online) return;
     ONLINE_OPTIONS.forEach(option => {
       option.style.display = "";
-      if (state.test) option.querySelector(".payment-label").append(" – próba");
+      if (state.test) option.querySelector(".payment-label")?.append(" – próba");
     });
   }).catch(err => console.error(err));
 }
