@@ -9,3 +9,4 @@
 2026-12-30 9: mindenhol az info@enidombeaval.hu cím
 2026-12-31 10: egyéves bérletlejárat, elmaradó órák pirossal, heti óra törlése
 2026-12-31 11: a menüpontok és a Foglalj helyet gomb egy vonalban
+2026-12-31 12: aktív és nem aktív bérletek külön az oktatói oldalon

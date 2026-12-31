@@ -197,6 +197,30 @@ function sessionCard(array $s, array $passes, bool $open): void
     </details>
     <?php
 }
+/** Egy eladott bérlet a Bérletek lapon. Nem aktívnál csak a módosítás látszik. */
+function passCard(array $p, bool $active): void
+{
+    $pid = (int) $p['id'];
+    ?>
+      <details class="card"><summary><span><strong><?= h($p['name']) ?></strong><small><?= h($p['type']) ?></small><small><?= h(payment($p, $p['status'] === 'active')) ?></small></span>
+        <span class="count<?= $p['expired'] ? ' full' : '' ?>"><?= $p['status'] !== 'active' ? 'Nincs fizetve' : ($p['expired'] ? 'Lejárt, ' : '') . h($p['balance']) . ' alkalom' ?></span></summary>
+        <small><?= h($p['email']) ?></small>
+        <?php if ($p['status'] === 'pending'): ?>
+          <p><?= ft($p['price_huf']) ?></p><?= form('pass_paid', $pid) ?><button>Helyben kifizette</button></form>
+        <?php else: ?>
+          <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? ($p['expired'] ? 'lejárt: ' : 'érvényes eddig: ') . h(day($p['valid_until'])) : 'nem jár le.' ?></p>
+          <?php if ($active): ?>
+          <p><a href="./?berlet=<?= h($p['token']) ?>">Levonás a bérletből</a><small>Ugyanaz, mint a QR-kód beolvasása.</small></p>
+          <?= form('pass_mail', $pid) ?><button>QR-kód küldése emailben</button></form>
+          <p><a href="../orarend.html#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
+          <?php endif ?>
+          <details><summary>Bérlet módosítása</summary><?= form('pass_adjust', $pid) ?>
+            <?= field('Hátralévő alkalom', 'balance', $p['balance'], 'number') ?>
+            <?= field('Érvényes eddig (üresen: nem jár le)', 'valid_until', $p['valid_until'], 'date', '') ?><button>Mentés</button></form></details>
+        <?php endif ?>
+      </details>
+    <?php
+}
 ?>
 <!DOCTYPE html>
 <html lang="hu">
@@ -218,6 +242,7 @@ function sessionCard(array $s, array $passes, bool $open): void
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 0 14px; margin: 8px 0; scroll-margin-top: 70px; }
     .card[open] { padding-bottom: 12px; }
     .off { opacity: .7; }
+    .inactive { margin-top: 24px; }
     .off.elmarad { opacity: 1; background: #fbe9e5; border-color: #e3a599; }
     summary { cursor: pointer; padding: 12px 0; color: var(--sage-deep); }
     .card > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: inherit; }
@@ -299,24 +324,22 @@ function sessionCard(array $s, array $passes, bool $open): void
       <?= choice('Fajta', 'type', array_map(fn ($t) => $t['name'] . ', ' . ft($t['price_huf']), array_column(array_filter($s->passTypes(), fn ($t) => $t['active']), null, 'id'))) ?>
       <?= field('Név', 'name', '', 'text', 'required maxlength="120"') ?><?= field('Email', 'email', '', 'email', 'required maxlength="190"') ?>
       <?= field('Telefon', 'phone', '', 'tel', 'maxlength="40"') ?><button>Felvétel</button></form></details>
-    <h2>Eladott bérletek</h2>
-    <?php foreach ($s->passList() as $p): $pid = (int) $p['id']; ?>
-      <details class="card"><summary><span><strong><?= h($p['name']) ?></strong><small><?= h($p['type']) ?></small><small><?= h(payment($p, $p['status'] === 'active')) ?></small></span>
-        <span class="count<?= $p['expired'] ? ' full' : '' ?>"><?= $p['status'] !== 'active' ? 'Nincs fizetve' : ($p['expired'] ? 'Lejárt, ' : '') . h($p['balance']) . ' alkalom' ?></span></summary>
-        <small><?= h($p['email']) ?></small>
-        <?php if ($p['status'] === 'pending'): ?>
-          <p><?= ft($p['price_huf']) ?></p><?= form('pass_paid', $pid) ?><button>Helyben kifizette</button></form>
-        <?php else: ?>
-          <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? ($p['expired'] ? 'lejárt: ' : 'érvényes eddig: ') . h(day($p['valid_until'])) : 'nem jár le.' ?></p>
-          <p><a href="./?berlet=<?= h($p['token']) ?>">Levonás a bérletből</a><small>Ugyanaz, mint a QR-kód beolvasása.</small></p>
-          <?= form('pass_mail', $pid) ?><button>QR-kód küldése emailben</button></form>
-          <p><a href="../orarend.html#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
-          <details><summary>Bérlet módosítása</summary><?= form('pass_adjust', $pid) ?>
-            <?= field('Hátralévő alkalom', 'balance', $p['balance'], 'number') ?>
-            <?= field('Érvényes eddig (üresen: nem jár le)', 'valid_until', $p['valid_until'], 'date', '') ?><button>Mentés</button></form></details>
-        <?php endif ?>
-      </details>
-    <?php endforeach ?>
+    <?php
+    // Nem aktív: elfogyott vagy lejárt. A még ki nem fizetett aktív, hogy ne kerülje el az oktató figyelmét.
+    [$live, $done] = [[], []];
+    foreach ($s->passList() as $p) {
+        if ($p['status'] === 'active' && ($p['expired'] || $p['balance'] <= 0)) {
+            $done[] = $p;
+        } else {
+            $live[] = $p;
+        }
+    } ?>
+    <h2>Aktív bérletek</h2>
+    <?php foreach ($live as $p) passCard($p, true) ?>
+    <?php if (!$live): ?><p>Most nincs aktív bérlet.</p><?php endif ?>
+    <?php if ($done): ?><details class="inactive"><summary>Nem aktív bérletek (<?= count($done) ?>)</summary>
+      <small>Elfogytak az alkalmak, vagy lejárt a bérlet.</small>
+      <?php foreach ($done as $p) passCard($p, false) ?></details><?php endif ?>
 
   <?php else: ?>
     <h2>Heti órarend</h2>
