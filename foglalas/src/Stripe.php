@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** A Stripe válasza hibát jelez, vagy a Stripe nem érhető el (httpStatus = 0). */
 final class StripeError extends RuntimeException
 {
-    public function __construct(string $message, public readonly int $httpStatus = 0, public readonly string $stripeCode = '')
+    public function __construct(string $message, public readonly int $httpStatus = 0, public readonly string $stripeCode = '', public readonly string $param = '')
     {
         parent::__construct($message);
     }
@@ -41,7 +41,7 @@ final class Stripe
         $status = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
         $data = json_decode($body, true);
         if ($status !== 200 || !is_array($data)) {
-            throw new StripeError($data['error']['message'] ?? "HTTP $status", $status, $data['error']['code'] ?? '');
+            throw new StripeError($data['error']['message'] ?? "HTTP $status", $status, $data['error']['code'] ?? '', $data['error']['param'] ?? '');
         }
         return $data;
     }

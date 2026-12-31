@@ -17,3 +17,4 @@
 2026-12-31 17: a rövid címek ellenőrzése a friss oldalakra is
 2026-12-31 18: beolvasáskor színes jelzés, érvényes-e a bérlet
 2026-12-31 19: online fizetés Stripe-pal (próba)
+2026-12-31 20: a Stripe fizetési oldal megnyitásának javítása

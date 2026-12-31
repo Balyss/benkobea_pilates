@@ -25,26 +25,8 @@ final class Payments
         if ($checkout['url'] !== null) {
             return $checkout['url'];
         }
-        $back = "{$this->baseUrl}/fizetes/?k={$checkout['token']}";
         try {
-            $s = ($this->api)('POST', 'checkout/sessions', [
-                'mode' => 'payment',
-                'locale' => 'hu',
-                'payment_method_types' => ['card'],
-                'adaptive_pricing' => ['enabled' => 'false'], // mindenki forintban fizet
-                'customer_email' => $checkout['email'],
-                'expires_at' => $checkout['expires_ts'],
-                'success_url' => $back,
-                'cancel_url' => $back,
-                'line_items' => [[
-                    'quantity' => 1,
-                    'price_data' => [
-                        'currency' => 'huf',
-                        'unit_amount' => $checkout['amount_huf'] * 100, // a Stripe a forintot is két tizedessel várja
-                        'product_data' => ['name' => $checkout['title']],
-                    ],
-                ]],
-            ], $checkout['token']);
+            $s = $this->open($checkout);
         } catch (StripeError $e) {
             error_log('Stripe: ' . $e->getMessage());
             // A vendég nem kapta meg a fizetési oldal címét, így fizetni sem tud: a hely felszabadítható.
@@ -53,6 +35,39 @@ final class Payments
         }
         $this->studio->checkoutOpened((int) $checkout['id'], $s['id'], $s['url']);
         return $s['url'];
+    }
+
+    /** A Stripe Checkout Session létrehozása. */
+    private function open(array $checkout): array
+    {
+        $back = "{$this->baseUrl}/fizetes/?k={$checkout['token']}";
+        return ($this->api)('POST', 'checkout/sessions', [
+            'mode' => 'payment',
+            'locale' => 'hu',
+            'allowed_payment_method_types' => ['card'], // a payment_method_types 2026-09-30-tól megszűnt
+            'adaptive_pricing' => ['enabled' => 'false'], // mindenki forintban fizet
+            'customer_email' => $checkout['email'],
+            'expires_at' => $checkout['expires_ts'],
+            'success_url' => $back,
+            'cancel_url' => $back,
+            'line_items' => [[
+                'quantity' => 1,
+                'price_data' => [
+                    'currency' => 'huf',
+                    'unit_amount' => $checkout['amount_huf'] * 100, // a Stripe a forintot is két tizedessel várja
+                    'product_data' => ['name' => $checkout['title']],
+                ],
+            ]],
+        ], $checkout['token']);
+    }
+
+    /** Próba módban megnyit, majd le is zár egy fizetést. Az adatbázishoz nem nyúl. Hiba esetén StripeError. */
+    public function selfTest(): void
+    {
+        $s = $this->open(['token' => bin2hex(random_bytes(16)), 'email' => 'proba@example.com',
+            'expires_ts' => time() + 35 * 60, 'amount_huf' => 2500, 'title' => 'Kapcsolat ellenőrzése']);
+        ($this->api)('GET', "checkout/sessions/{$s['id']}");
+        ($this->api)('POST', "checkout/sessions/{$s['id']}/expire");
     }
 
     private function prefix(): string { return $this->live ? 'cs_live_' : 'cs_test_'; }

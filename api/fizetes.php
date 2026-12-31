@@ -5,7 +5,18 @@ require __DIR__ . '/../foglalas/bootstrap.php';
 
 jsonEndpoint(function () {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        return ['online' => paymentMode() !== null, 'test' => paymentMode() === 'test'];
+        $state = ['online' => paymentMode() !== null, 'test' => paymentMode() === 'test'];
+        // ?ellenorzes: csak próba módban, valódi próbahívás. A Stripe üzenetét nem adjuk ki, mert a kulcs részlete is benne lehet.
+        if ($state['test'] && isset($_GET['ellenorzes'])) {
+            try {
+                payments()->selfTest();
+                $state['stripe'] = 'ok';
+            } catch (StripeError $e) {
+                error_log('Stripe: ' . $e->getMessage());
+                $state['stripe'] = ['http' => $e->httpStatus, 'code' => $e->stripeCode, 'param' => $e->param];
+            }
+        }
+        return $state;
     }
     // Az értesítésből csak az azonosítót vesszük ki, az állapotot magától a Stripe-tól kérdezzük meg.
     // Így hamis értesítéssel nem lehet fizetettnek jelölni semmit, és aláírást sem kell ellenőrizni.
