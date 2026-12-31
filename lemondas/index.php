@@ -59,7 +59,7 @@ $cancelled = $b && $b['status'] === 'cancelled';
 </head>
 <body>
 <main>
-  <a href="../index.html">ÉNIDŐM Beával Pilates</a>
+  <a href="../">ÉNIDŐM Beával Pilates</a>
   <h1><?= $cancelled ? 'Lemondott foglalás' : 'Foglalás lemondása' ?></h1>
   <?php if ($error): ?>
     <p class="warn" role="alert"><?= h($error) ?></p>
@@ -83,7 +83,7 @@ $cancelled = $b && $b['status'] === 'cancelled';
       <form method="post"><?php if ($b['late']): ?><input type="hidden" name="late" value="1"><?php endif ?><button>Lemondom a foglalást</button></form>
     <?php endif ?>
   <?php endif ?>
-  <p><a href="../orarend.html">Tovább az órarendhez</a></p>
+  <p><a href="../orarend">Tovább az órarendhez</a></p>
 </main>
 </body>
 </html>

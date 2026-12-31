@@ -85,7 +85,7 @@ final class Letters
             ['Köszönjük, megkaptuk a bérletrendelésedet! A bérletet fizetés után használhatod, erről külön emailt küldünk.'],
             ['Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false), 'Érvényes' => self::validity($p['validity_days'])],
             [...($p['method'] === 'card' ? [] : ['A bérletet az órán tudod kifizetni. Mutasd meg ezt a QR-kódot, vagy mondd meg a nevedet.']),
-                'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf.html',
+                'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf',
                 'A rendeléstől 14 napon belül indoklás nélkül elállhatsz. Ilyenkor csak a már felhasznált alkalmak árát kell kifizetned, a többi visszajár. Ha minden alkalmat felhasználtál, már nem állhatsz el. Elállás a szerződéstől: ' . $this->baseUrl . '/elallas/'],
             $this->timetable(), "{$this->baseUrl}/oktato/?berlet={$p['token']}");
     }
@@ -104,7 +104,7 @@ final class Letters
                 'Az órán mutasd meg a QR-kódot a telefonodon, és az oktató látja a bérletedet. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk.',
                 'A gombbal megnyíló órarenden előre is foglalhatsz a bérletedből. Ilyenkor az alkalmat a foglaláskor vonjuk le, az órán már nem.',
                 'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
-            ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend.html#berlet={$p['token']}"],
+            ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend#berlet={$p['token']}"],
             "{$this->baseUrl}/oktato/?berlet={$p['token']}");
     }
 
@@ -207,7 +207,7 @@ final class Letters
 
     private function cancelUrl(array $b): string { return "{$this->baseUrl}/lemondas/?k={$b['cancel_token']}"; }
 
-    private function timetable(): array { return ['Órarend megnyitása', "{$this->baseUrl}/orarend.html"]; }
+    private function timetable(): array { return ['Órarend megnyitása', "{$this->baseUrl}/orarend"]; }
 
     private function letter(array $d, string $subject, array $intro, array $rows, array $outro, ?array $button, ?string $qr = null): array
     {

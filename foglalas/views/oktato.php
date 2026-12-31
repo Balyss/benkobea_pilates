@@ -212,7 +212,7 @@ function passCard(array $p, bool $active): void
           <?php if ($active): ?>
           <p><a href="./?berlet=<?= h($p['token']) ?>">Levonás a bérletből</a><small>Ugyanaz, mint a QR-kód beolvasása.</small></p>
           <?= form('pass_mail', $pid) ?><button>QR-kód küldése emailben</button></form>
-          <p><a href="../orarend.html#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
+          <p><a href="../orarend#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
           <?php endif ?>
           <details><summary>Bérlet módosítása</summary><?= form('pass_adjust', $pid) ?>
             <?= field('Hátralévő alkalom', 'balance', $p['balance'], 'number') ?>

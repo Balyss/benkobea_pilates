@@ -81,13 +81,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 <main>
-  <a href="../index.html">ÉNIDŐM Beával Pilates</a>
+  <a href="../">ÉNIDŐM Beával Pilates</a>
   <h1>Elállás a szerződéstől</h1>
   <?php if ($done): ?>
     <p role="status">Megkaptuk a nyilatkozatodat (<?= h(Letters::when((new DateTimeImmutable('now', new DateTimeZone('Europe/Budapest')))->format('Y-m-d H:i:s'))) ?>).</p>
     <p>Ha ezzel az email címmel rendeltél bérletet, pár percen belül emailben is elküldjük az átvétel elismerését. Ha nem érkezik meg, nézd meg a levélszemét mappát, vagy írj nekünk: <?= h($contact) ?></p>
   <?php else: ?>
-    <p>A weboldalon rendelt bérlettől a rendeléstől számított 14 napon belül indoklás nélkül elállhatsz. Ha már használtad, csak a felhasznált alkalmak árát kell kifizetned. Részletek az <a href="../aszf.html">ÁSZF 5. pontjában</a>.</p>
+    <p>A weboldalon rendelt bérlettől a rendeléstől számított 14 napon belül indoklás nélkül elállhatsz. Ha már használtad, csak a felhasznált alkalmak árát kell kifizetned. Részletek az <a href="../aszf">ÁSZF 5. pontjában</a>.</p>
     <p>Egy lefoglalt órát nem itt, hanem a visszaigazoló emailben lévő gombbal mondhatsz le.</p>
     <?php if ($error): ?><p class="warn" role="alert"><?= h($error) ?></p><?php endif ?>
     <form method="post">
@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <label for="other">Írd ide, mitől állsz el <span class="req">*</span></label>
         <input type="text" id="other" name="other" maxlength="200" value="<?= h($in['other']) ?>">
       </div>
-      <p class="form-legal">Az adataidat az <a href="../adatkezeles.html" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük.</p>
+      <p class="form-legal">Az adataidat az <a href="../adatkezeles" target="_blank">adatkezelési tájékoztató</a> szerint kezeljük.</p>
       <button class="form-submit">Elállás megerősítése</button>
     </form>
     <script>
