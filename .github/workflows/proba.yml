@@ -47,6 +47,8 @@ jobs:
             grep -qi '^content-length: [1-9]' "$RUNNER_TEMP/adat" || { echo "::error::Üres vagy hiányzik: $f. Nem történt feltöltés."; exit 1; }
             echo "megvan: $f"
           done
+          if adat .htaccess > /dev/null 2>&1; then echo "az élő oldal mellett VAN .htaccess"; else echo "az élő oldal mellett nincs .htaccess"; fi
+          if adat proba/.htaccess > /dev/null 2>&1; then echo "a próbában VAN .htaccess"; else echo "a próbában nincs .htaccess"; fi
           adat index.html > "$RUNNER_TEMP/elo-elotte"
           adat proba/foglalas/config.php > "$RUNNER_TEMP/config-elotte"
 
@@ -76,6 +78,9 @@ jobs:
           kod() { curl -sSL -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 60 "$oldal/$1?v=$GITHUB_RUN_ID"; }
           for f in script.js orarend.html berlet.html; do
             k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
+          done
+          for f in index.html style.css script.js; do
+            curl -sSI --max-time 60 "$oldal/$f" | grep -i '^cache-control: *no-cache' || { echo "::error::A böngésző elmentheti a régi változatot: $f"; exit 1; }
           done
           k=$(kod oktato/); echo "oktato/: $k"; test "$k" = 200
           k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403

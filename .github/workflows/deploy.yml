@@ -60,8 +60,11 @@ jobs:
           fi
           oldal=https://enidombeaval.hu
           kod() { curl -sSL -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 60 "$oldal/$1?v=$GITHUB_RUN_ID"; }
-          for f in index.html script.js orarend.html berlet.html; do
+          for f in *.html style.css script.js; do
             k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
+          done
+          for f in index.html style.css script.js; do
+            curl -sSI --max-time 60 "$oldal/$f" | grep -i '^cache-control: *no-cache' || { echo "::error::A böngésző elmentheti a régi változatot: $f"; exit 1; }
           done
           for f in oktato/ elallas/; do k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; done
           k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403

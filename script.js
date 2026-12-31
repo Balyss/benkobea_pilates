@@ -437,3 +437,21 @@ document.addEventListener("click", e => {
 
   document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
 })();
+
+
+/* ====================================================
+   RÉGI, ELMENTETT OLDALAK FRISSÍTÉSE
+   A böngésző a 2026. december 31. előtti oldalakat őrizheti. Az első friss
+   oldal egyszer újra letölti a többit, hogy a menüből már az új nyíljon meg.
+   ==================================================== */
+window.addEventListener("load", async () => {
+  // A próbaoldal és az élő oldal külön számít.
+  const key = "frissitve " + new URL(".", location.href).pathname;
+  try {
+    if (localStorage.getItem(key) === "1") return;
+    const pages = ["index", "helyszinek", "berlet", "online", "galeria", "rolam", "orarend", "aszf", "adatkezeles"]
+      .map(name => name + ".html");
+    const answers = await Promise.all(["./", ...pages].map(url => fetch(url, { cache: "reload" })));
+    if (answers.every(res => res.ok)) localStorage.setItem(key, "1");
+  } catch (err) { /* legközelebb újra próbálja */ }
+});
