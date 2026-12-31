@@ -71,8 +71,8 @@ jobs:
             hova=$(curl -sS -o /dev/null -w '%{redirect_url}' --max-time 60 "$oldal/$f?v=$GITHUB_RUN_ID"); echo "/$f -> $hova"
             test "$hova" = "$oldal/$r?v=$GITHUB_RUN_ID"
           done
-          for f in index.html style.css script.js; do
-            curl -sSI --max-time 60 "$oldal/$f" | grep -i '^cache-control: *no-cache' || { echo "::error::A böngésző elmentheti a régi változatot: $f"; exit 1; }
+          for f in "" orarend style.css script.js; do
+            curl -sSI --max-time 60 "$oldal/$f" | grep -i '^cache-control: *no-cache' || { echo "::error::A böngésző elmentheti a régi változatot: /$f"; exit 1; }
           done
           for f in oktato/ elallas/; do k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; done
           k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403
