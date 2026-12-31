@@ -281,7 +281,7 @@ check('fizetetlen bérletről nincs levél', 0, count($take()));
 $m->markPassPaid((int) $mp['id']);
 $m->markPassPaid((int) $mp['id']);
 $got = $take();
-check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve a helyszínen', 'Érvényes: ' . $clockNow->setTimezone($tz)->modify('+1 year')->format('Y. '), 'megmaradt alkalmak elvesznek', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
+check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve a helyszínen', 'Érvényes: ' . $clockNow->setTimezone($tz)->modify('+1 year')->format('Y. '), 'megmaradt alkalmak elvesznek', "https://pelda.hu/proba/orarend#berlet={$mp['token']}")]);
 preg_match('#src="data:image/png;base64,([^"]+)"#', $got[0]['html'], $img);
 check('a levélben QR-kép van az oktatói oldal címével', base64_encode(Qr::png("https://pelda.hu/proba/oktato/?berlet={$mp['token']}")), $img[1] ?? '');
 // Fizetési mód: a választás még nem fizetés

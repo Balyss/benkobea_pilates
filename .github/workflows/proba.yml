@@ -79,6 +79,14 @@ jobs:
           for f in script.js orarend.html berlet.html; do
             k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
           done
+          # Rövid címek: /orarend megnyílik, a régi /orarend.html pedig átvisz rá.
+          for f in *.html; do
+            r=${f%.html}; r=${r#index}
+            k=$(curl -sS -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 60 "$oldal/$r?v=$GITHUB_RUN_ID"); echo "/$r: $k"
+            test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
+            hova=$(curl -sS -o /dev/null -w '%{redirect_url}' --max-time 60 "$oldal/$f?v=$GITHUB_RUN_ID"); echo "/$f -> $hova"
+            test "$hova" = "$oldal/$r?v=$GITHUB_RUN_ID"
+          done
           for f in index.html style.css script.js; do
             curl -sSI --max-time 60 "$oldal/$f" | grep -i '^cache-control: *no-cache' || { echo "::error::A böngésző elmentheti a régi változatot: $f"; exit 1; }
           done

@@ -5,3 +5,18 @@
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
+
+# Rövid címek: /orarend az orarend.html helyett. A régi, .html végű linkek is
+# működnek (kiküldött levelek, QR-kódok), és átvisznek a rövid címre.
+# Az élő oldalon és a /proba alatt is ugyanígy jó.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s/+([^\s?]*/)?index\.html[\s?]
+  RewriteRule ^index\.html$ /%1 [R=302,L]
+
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s/+([^\s?]*/)?[a-z]+\.html[\s?]
+  RewriteRule ^(adatkezeles|aszf|berlet|galeria|helyszinek|online|orarend|rolam)\.html$ /%1$1 [R=302,L]
+
+  RewriteRule ^(adatkezeles|aszf|berlet|galeria|helyszinek|online|orarend|rolam)$ $1.html [L]
+</IfModule>
