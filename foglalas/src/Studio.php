@@ -867,18 +867,23 @@ final class Studio
 
     /**
      * Az oktatói lista: az elmúlt két hét és a jövő órái a vendégekkel. Az órarendről levett (hidden)
-     * óra csak akkor látszik, ha volt rajta foglalás.
+     * óra csak akkor látszik, ha volt rajta foglalás. later: egy hónapnál távolabbi, érintetlen heti óra;
+     * az egyedi, módosított, elmaradó vagy foglalt óra sosem ilyen, hogy ne tűnjön el az oktató szeme elől.
      */
     public function sessionList(): array
     {
         $since = $this->sql($this->now()->modify('-14 days'));
         $sessions = [];
         foreach ($this->run(
-            "SELECT s.*, l.name AS location, s.starts_at <= ? AS past
+            "SELECT s.*, l.name AS location, s.starts_at <= ? AS past,
+                    s.starts_at >= ? AND s.status = 'open' AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.session_id = s.id)
+                    AND EXISTS (SELECT 1 FROM schedule_rules r WHERE r.active = 1 AND r.location_id = s.location_id
+                        AND r.weekday = WEEKDAY(s.starts_at) + 1 AND r.start_time = TIME(s.starts_at)
+                        AND r.duration_min = s.duration_min AND r.capacity = s.capacity AND r.price_huf = s.price_huf) AS later
              FROM class_sessions s JOIN locations l ON l.id = s.location_id
              WHERE s.starts_at > ? AND (s.status <> 'hidden' OR EXISTS (SELECT 1 FROM bookings b WHERE b.session_id = s.id))
              ORDER BY s.starts_at, l.name",
-            [$this->sql($this->now()), $since]
+            [$this->sql($this->now()), $this->sql($this->now()->modify('+1 month')->modify('midnight +1 day')), $since]
         ) as $s) {
             $sessions[$s['id']] = $s + ['taken' => 0, 'bookings' => []];
         }

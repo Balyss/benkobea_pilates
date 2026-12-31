@@ -5,7 +5,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 ## Mi van benne
 
 - `sql/schema.sql`: táblák. `sql/seed.example.sql`: kezdőadatok a mostani oldalról.
-- `src/Studio.php`: az összes szabály (órarend, foglalás, lemondás, bérlet, fizetettnek jelölés). A vendégek a `VISIBLE_DAYS` napon belüli órákat látják (14), az oktató mindet.
+- `src/Studio.php`: az összes szabály (órarend, foglalás, lemondás, bérlet, fizetettnek jelölés). A vendégek a `VISIBLE_DAYS` napon belüli órákat látják (14). Az oktató egy hónapra előre, a későbbi heti órák lenyitható sorban vannak; a későbbi egyedi, módosított, elmaradó vagy foglalt óra mindig a fő listában látszik.
 - `../api/orarend.php`, `../api/foglalas.php`: ezeket hívja a `script.js`.
 - `src/Letters.php`: a vendégeknek szóló levelek szövege (**tervezet**). `src/Outbox.php`: várólista (`emails` tábla). `lib/PHPMailer`: levélküldő könyvtár, 7.5.0 (LGPL 2.1).
 - `../lemondas/`: a visszaigazoló levél lemondó linkje ide visz.

@@ -218,6 +218,16 @@ check('a foglalt óra a régi időn maradt', 1, count(array_filter($openNow, fn 
 check('a többi átkerült', true, count(array_filter($openNow, fn ($r) => str_ends_with($r['starts_at'], '18:15:00'))) >= 6);
 $s->saveRule((int) $rule['id'], 0, 4, '18:15', 60, 12, 2500, false);
 check('szüneteltetve csak a foglalt óra marad', 1, count(array_filter($slots(), fn ($r) => $r['status'] === 'open')));
+// Az oktatói lista egy hónapra előre: a későbbi, érintetlen heti óra külön kerül
+$list = $s->sessionList();
+$edge = (new DateTimeImmutable('now', $tz))->modify('+1 month')->format('Y-m-d') . ' 23:59:59';
+$laterIds = array_column(array_filter($list, fn ($x) => $x['later']), 'starts_at', 'id');
+check('a heti órákból csak az egy hónapnál későbbiek kerülnek külön', [true, true], [count($laterIds) > 0, min($laterIds) > $edge]);
+$ids = array_keys($laterIds);
+$s->book($ids[0], key16(), 'R', 'r@example.com', 1);
+$s->cancelSession($ids[1]);
+$single = $s->addSession(1, $local('+50 days 07:10'), 60, 4, 2500)['id'];
+check('későbbi foglalt, elmaradó és egyedi óra a fő listában van', [0, 0, 0], array_map(fn ($i) => (int) $find($i)['later'], [$ids[0], $ids[1], $single]));
 // Heti óra törlése: az egyik órán élő, a másikon lemondott foglalás van
 $s->saveRule((int) $rule['id'], 0, 4, '19:00', 60, 12, 2500, true);
 $at19 = array_values(array_filter($slots(), fn ($r) => $r['status'] === 'open' && str_ends_with($r['starts_at'], '19:00:00')));

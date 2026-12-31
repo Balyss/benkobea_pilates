@@ -308,9 +308,12 @@ function passCard(array $p, bool $active): void
         }
     }
     $list = $s->sessionList();
-    $past = array_reverse(array_filter($list, fn ($x) => $x['past'])); ?>
+    $past = array_reverse(array_filter($list, fn ($x) => $x['past']));
+    $later = array_filter($list, fn ($x) => $x['later']); ?>
     <h2>Következő órák</h2>
-    <?php foreach ($list as $x) if (!$x['past']) sessionCard($x, $passes, (int) $x['id'] === $open) ?>
+    <?php foreach ($list as $x) if (!$x['past'] && !$x['later']) sessionCard($x, $passes, (int) $x['id'] === $open) ?>
+    <?php if ($later): ?><details class="inactive"><summary>Egy hónapnál későbbi heti órák (<?= count($later) ?>)</summary>
+      <?php foreach ($later as $x) sessionCard($x, $passes, false) ?></details><?php endif ?>
     <details class="card"><summary>Új egyedi óra</summary><?= form('session_add') ?>
       <?= choice('Helyszín', 'location', array_column($s->locations(), 'name', 'id')) ?>
       <?= field('Időpont', 'starts_at', '', 'datetime-local') ?><?= termFields([]) ?><button>Felvétel</button></form></details>
