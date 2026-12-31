@@ -85,9 +85,17 @@ final class Letters
             ['Köszönjük, megkaptuk a bérletrendelésedet! A bérletet fizetés után használhatod, erről külön emailt küldünk.'],
             ['Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false), 'Érvényes' => self::validity($p['validity_days'])],
             [...($p['method'] === 'card' ? [] : ['A bérletet az órán tudod kifizetni. Mutasd meg ezt a QR-kódot, vagy mondd meg a nevedet.']),
-                'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf',
-                'A rendeléstől 14 napon belül indoklás nélkül elállhatsz. Ilyenkor csak a már felhasznált alkalmak árát kell kifizetned, a többi visszajár. Ha minden alkalmat felhasználtál, már nem állhatsz el. Elállás a szerződéstől: ' . $this->baseUrl . '/elallas/'],
+                ...$this->withdrawalRights()],
             $this->timetable(), "{$this->baseUrl}/oktato/?berlet={$p['token']}");
+    }
+
+    /** @return string[] a weboldalon rendelt bérlet levelének kötelező része */
+    private function withdrawalRights(): array
+    {
+        return [
+            'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf',
+            'A rendeléstől 14 napon belül indoklás nélkül elállhatsz. Ilyenkor csak a már felhasznált alkalmak árát kell kifizetned, a többi visszajár. Ha minden alkalmat felhasználtál, már nem állhatsz el. Elállás a szerződéstől: ' . $this->baseUrl . '/elallas/',
+        ];
     }
 
     private function passPaid(array $p): array
@@ -103,7 +111,8 @@ final class Letters
             [...($p['valid_until'] ? ['Eddig a napig vehetsz részt órán a bérletből. A lejáratkor megmaradt alkalmak elvesznek.'] : []),
                 'Az órán mutasd meg a QR-kódot a telefonodon, és az oktató látja a bérletedet. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk.',
                 'A gombbal megnyíló órarenden előre is foglalhatsz a bérletedből. Ilyenkor az alkalmat a foglaláskor vonjuk le, az órán már nem.',
-                'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
+                'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.',
+                ...($p['paid_by'] === 'manual' ? [] : $this->withdrawalRights())],
             ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend#berlet={$p['token']}"],
             "{$this->baseUrl}/oktato/?berlet={$p['token']}");
     }
@@ -148,7 +157,7 @@ final class Letters
             ['Egy vendég online lemondta a foglalását, a helye felszabadult.'],
             ['Vendég' => $b['name']] + $this->classRows($b) + self::seats($b) + [
                 'Határidő' => $b['refunded'] ? 'időben mondta le' : "{$b['cancel_hours']} órán belül mondta le",
-            ] + ($b['payment_status'] === 'refund_due' ? ['Teendő' => 'visszajár ' . self::huf($b['price_huf'])] : []),
+            ] + ($b['payment_status'] === 'refund_due' ? ['Teendő' => 'visszajár ' . self::huf($b['price_huf']) . ', az oktatói oldalon az óránál intézheted'] : []),
             [], null);
     }
 
@@ -156,8 +165,8 @@ final class Letters
     public function orderNotice(array $p, string $to): array
     {
         return $this->render($to, "Bérletrendelés: {$p['name']}, {$p['credits']} alkalom", 'Szia!',
-            ['Egy vendég bérletet rendelt a weboldalon.'],
-            ['Vendég' => $p['name'], 'Email' => $p['email'], 'Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false)],
+            [$p['status'] === 'active' ? 'Egy vendég bérletet vett a weboldalon, és online kifizette.' : 'Egy vendég bérletet rendelt a weboldalon.'],
+            ['Vendég' => $p['name'], 'Email' => $p['email'], 'Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, $p['status'] === 'active')],
             [], null);
     }
 
@@ -165,6 +174,7 @@ final class Letters
     private static function payment(array $d, bool $paid): string
     {
         return self::huf($d['price_huf']) . match (true) {
+            $paid && str_ends_with((string) $d['paid_by'], '-proba') => ', fizetve online (próba)',
             $paid && $d['paid_by'] !== 'manual' => ', fizetve online',
             $paid => ', fizetve a helyszínen',
             $d['method'] === 'card' => ', online fizetés, még nincs kifizetve',
@@ -191,7 +201,8 @@ final class Letters
                 : "A bérletedről levont alkalom nem jár vissza. Még {$b['pass_balance']} alkalmad van."];
         }
         return match ($b['payment_status']) {
-            'refund_due' => ['A kifizetett ' . self::huf($b['price_huf']) . ' visszajár, ezzel kapcsolatban keresni fogunk.'],
+            'refund_due' => ['A kifizetett ' . self::huf($b['price_huf']) . ' visszajár, ' . ($b['paid_by'] === 'manual'
+                ? 'ezzel kapcsolatban keresni fogunk.' : 'visszaküldjük arra a bankkártyára, amellyel fizettél.')],
             'paid' => ['A kifizetett óradíj nem jár vissza.'],
             default => [],
         };

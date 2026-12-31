@@ -9,6 +9,11 @@ return [
     'max_seats'    => 3,  // az űrlap szerint
     // Az oktatói oldal jelszava, legalább 12 karakter. Ne egyezzen az adatbáziséval.
     'admin_password' => '',
+    // Online fizetés. Üresen a weboldalon nem választható. sk_test_ vagy rk_test_ kezdetű (próba) kulccsal
+    // csak a próbaoldalon működik, az élő oldalon nem.
+    'stripe' => [
+        'secret_key' => '',
+    ],
     // Levelek a vendégeknek. Amíg a user vagy a password üres, nem megy ki levél.
     'mail' => [
         'user'     => '', // a küldő postafiók teljes email címe

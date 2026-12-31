@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
   <title>Bérletek – Énidőm Beával Pilates</title>
   <meta name="description" content="Vásárolj Pilates bérletet Benkő Beától. 1 alkalmas, 5 alkalmas és 10 alkalmas bérletek.">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     .berlet-grid {
@@ -285,9 +285,9 @@
     </div>
   </div>
 
-  <div class="reveal" style="text-align: center; margin-top: 40px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius);">
+  <div class="reveal" data-online-payment style="display: none; text-align: center; margin-top: 40px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius);">
     <h4>Biztonságos bankkártyás fizetés Stripe-pal</h4>
-    <p style="font-size: 14px; color: var(--muted-fg); margin-bottom: 15px;">A kényelmes és biztonságos online fizetést a Stripe, Inc. biztosítja. A Stripe nemzetközileg elismert fizetési feldolgozó.</p>
+    <p style="font-size: 14px; color: var(--muted-fg); margin-bottom: 15px;">Az online fizetés a Stripe oldalán történik, a kártyád adatait mi nem látjuk.</p>
     <div style="text-align: center;">
         <img src="kepek/stripe-badge.png" alt="Stripe Payment" style="max-height: 40px; width: auto; margin-bottom: 10px; display: inline-block;">
     </div>
@@ -325,7 +325,7 @@
           <input type="radio" name="passPayment" id="passCash" value="cash" checked>
           <span class="payment-label">💵 Helyben fizetés (készpénz)</span>
         </label>
-        <label class="payment-option">
+        <label class="payment-option" data-online-payment style="display:none">
           <input type="radio" name="passPayment" id="passCard" value="card">
           <span class="payment-label">💳 Online fizetés (bankkártya)</span>
         </label>
@@ -354,6 +354,6 @@
   </div>
 </footer>
 
-<script src="script.js?v=9"></script>
+<script src="script.js?v=10"></script>
 </body>
 </html>

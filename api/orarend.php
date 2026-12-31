@@ -12,4 +12,5 @@ jsonEndpoint(fn () => array_map(fn (array $s) => [
     'freeSpots'   => (int) $s['free_seats'],
     'cancelled'   => $s['status'] === 'cancelled',
 ], studio()->timetable()));
+sendQueuedMail(); // a függő online fizetések ellenőrzése is itt fut
 purgeOldData(); // az órarendet naponta megnyitja valaki, így külön időzítés nem kell

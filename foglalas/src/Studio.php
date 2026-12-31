@@ -11,6 +11,11 @@ require_once __DIR__ . '/RuleViolation.php';
  */
 final class Studio
 {
+    /** Eddig fogjuk a helyet, amíg a vendég online fizet. A Stripe legalább 30 percet kér. */
+    private const HOLD_MINUTES = 35;
+    /** Ennél kisebb összeget a Stripe nem fogad el. */
+    private const MIN_CARD_HUF = 175;
+
     /** A vendégek ennyi nappal előre látják az órákat, a mai naptól a két hét múlva ugyanezen napig. */
     private const VISIBLE_DAYS = 14;
 
@@ -68,7 +73,7 @@ final class Studio
                     GREATEST(0, CAST(s.capacity AS SIGNED) - COALESCE(SUM(b.seats), 0)) AS free_seats
              FROM class_sessions s
              JOIN locations l ON l.id = s.location_id
-             LEFT JOIN bookings b ON b.session_id = s.id AND b.status = 'confirmed'
+             LEFT JOIN bookings b ON b.session_id = s.id AND b.status IN ('confirmed', 'pending')
              WHERE s.status <> 'hidden' AND s.starts_at > ? AND s.starts_at < ?
              GROUP BY s.id, l.name, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity, s.status
              ORDER BY s.starts_at",
@@ -80,7 +85,8 @@ final class Studio
      * Foglalás. $requestKey: az űrlap megnyitásakor generált egyedi azonosító.
      * $passToken megadásakor bérletből von le. Különben $method: hogyan szeretne fizetni a vendég,
      * $byGuest: a vendég foglalt a weboldalon, ezért az oldal gazdája is értesítőt kap.
-     * cash = a helyszínen, card = online. Fizetettnek egyik sem számít, amíg a markBookingPaid nem fut le.
+     * cash = a helyszínen, card = online. Online fizetésnél a foglalás 'pending': fogja a helyet, de csak a
+     * checkoutPaid után érvényes, és levél is csak akkor megy.
      */
     public function book(
         int $sessionId, string $requestKey, string $name, string $email, int $seats,
@@ -111,9 +117,13 @@ final class Studio
             if ($session['status'] !== 'open' || $session['starts_at'] <= $now) {
                 throw new RuleViolation('closed');
             }
+            $card = $passToken === null && $method === 'card';
+            if ($card && $session['starts_at'] <= $this->sql($this->holdUntil())) {
+                throw new RuleViolation('card_late');
+            }
             $taken = (int) $this->run(
                 "SELECT COALESCE(SUM(seats), 0) FROM bookings
-                 WHERE session_id = ? AND status = 'confirmed' FOR UPDATE",
+                 WHERE session_id = ? AND status IN ('confirmed', 'pending') FOR UPDATE",
                 [$sessionId]
             )->fetchColumn();
             if ($taken + $seats > (int) $session['capacity']) {
@@ -137,19 +147,24 @@ final class Studio
 
             $this->run(
                 'INSERT INTO bookings (session_id, customer_id, name, phone, seats, method, pass_id, price_huf,
-                                       payment_status, request_key, cancel_token, note, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                       payment_status, request_key, cancel_token, note, created_at, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $sessionId, $this->customer($name, $email, $phone), $name, $phone, $seats,
                     $passId ? 'pass' : $method, $passId, $passId ? 0 : $seats * (int) $session['price_huf'],
                     $passId ? 'paid' : 'unpaid', $requestKey, bin2hex(random_bytes(16)), $note, $now,
+                    $card ? 'pending' : 'confirmed',
                 ]
             );
             $id = (int) $this->db->lastInsertId();
             if ($passId) {
                 $this->ledger($passId, $id, -$seats, 'booking');
             }
-            $this->tellBooking('booked', $id, ['by_guest' => $byGuest]);
+            if ($card) {
+                $this->addCheckout($id, null, $seats * (int) $session['price_huf']);
+            } else {
+                $this->tellBooking('booked', $id, ['by_guest' => $byGuest]);
+            }
             return $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$id]);
         });
     }
@@ -215,9 +230,14 @@ final class Studio
             $this->lockSession($sessionId);
             $this->run("UPDATE class_sessions SET status = 'cancelled' WHERE id = ?", [$sessionId]);
             $bookings = $this->run(
-                "SELECT * FROM bookings WHERE session_id = ? AND status = 'confirmed' ORDER BY pass_id, id FOR UPDATE",
+                "SELECT * FROM bookings WHERE session_id = ? AND status IN ('confirmed', 'pending') ORDER BY pass_id, id FOR UPDATE",
                 [$sessionId]
             )->fetchAll();
+            // Aki épp fizet, még nem kapott visszaigazolást. Ha mégis kifizeti, a checkoutPaid szól neki.
+            foreach (array_filter($bookings, fn (array $b) => $b['status'] === 'pending') as $b) {
+                $this->release($b, true);
+            }
+            $bookings = array_values(array_filter($bookings, fn (array $b) => $b['status'] === 'confirmed'));
             $released = array_map(fn (array $b) => $this->release($b, true), $bookings);
             foreach ($released as $b) {
                 $this->tellBooking('session_cancelled', (int) $b['id'], ['refunded' => true]);
@@ -267,7 +287,7 @@ final class Studio
             $start = $this->futureTime($startsAt);
             $terms = $this->terms($duration, $capacity, $price);
             $taken = (int) $this->run(
-                "SELECT COALESCE(SUM(seats), 0) FROM bookings WHERE session_id = ? AND status = 'confirmed' FOR UPDATE",
+                "SELECT COALESCE(SUM(seats), 0) FROM bookings WHERE session_id = ? AND status IN ('confirmed', 'pending') FOR UPDATE",
                 [$sessionId]
             )->fetchColumn();
             if ($capacity < $taken) {
@@ -358,7 +378,7 @@ final class Studio
                 [$this->sql($this->now()), $rule['location_id'], $rule['weekday'], $rule['start_time']]
             )->fetchAll() as $s) {
                 $bookings = $this->run('SELECT status FROM bookings WHERE session_id = ? FOR UPDATE', [$s['id']])->fetchAll(PDO::FETCH_COLUMN);
-                if (in_array('confirmed', $bookings, true)) {
+                if (array_intersect(['confirmed', 'pending'], $bookings)) {
                     $kept++;
                 } elseif ($bookings) {
                     // A lemondott foglalások miatt a sor nem törölhető, csak elrejthető.
@@ -562,7 +582,7 @@ final class Studio
 
     /**
      * Bérletigény. Csak markPassPaid után lesz használható. $method: cash = a helyszínen, card = online
-     * szeretne fizetni. $byGuest: a vendég rendelte a weboldalon, ezért levelet kap róla.
+     * fizet. $byGuest: a vendég rendelte a weboldalon, ezért levelet kap róla; online fizetésnél csak fizetés után.
      */
     public function orderPass(
         int $passTypeId, string $name, string $email, ?string $phone = null, string $method = 'cash', bool $byGuest = false,
@@ -583,7 +603,9 @@ final class Studio
                 ]
             );
             $pass = $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [(int) $this->db->lastInsertId()]);
-            if ($byGuest) {
+            if ($method === 'card') {
+                $this->addCheckout(null, (int) $pass['id'], (int) $pass['price_huf']);
+            } elseif ($byGuest) {
                 $this->tell('pass_ordered', $this->passInfo($pass['token']));
             }
             return $pass;
@@ -591,29 +613,29 @@ final class Studio
     }
 
     /**
-     * "Fizetettnek jelölés" bérletre. Most az oktató hívja (manual), később a sikeres
-     * online fizetés. Ismételt hívás nem ír jóvá még egyszer.
+     * "Fizetettnek jelölés" bérletre: az oktató (manual) vagy a sikeres online fizetés.
+     * Ismételt hívás nem ír jóvá még egyszer.
      */
     public function markPassPaid(int $passId, string $source = 'manual', ?string $providerRef = null): array
     {
-        return $this->tx(function () use ($passId, $source, $providerRef) {
-            $p = $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [$passId]);
-            if (!$p) {
-                throw new RuleViolation('no_pass');
-            }
-            if ($p['status'] === 'pending') {
-                $now = $this->now();
-                $days = (int) $p['validity_days'];
-                // 365 nap = 1 naptári év, így szökőévben sem lesz egy nappal rövidebb.
-                $until = $p['validity_days'] === null ? null
-                    : $now->modify($days % 365 === 0 ? '+' . $days / 365 . ' years' : "+$days days")->format('Y-m-d');
-                $this->run("UPDATE passes SET status = 'active', valid_until = ? WHERE id = ?", [$until, $passId]);
-                $this->ledger($passId, null, (int) $p['credits'], 'purchase');
-                $this->payment(null, $passId, (int) $p['price_huf'], $source, $providerRef);
-                $this->tell('pass_paid', $this->passInfo($p['token']));
-            }
-            return $this->passInfo($p['token']);
-        });
+        return $this->tx(fn () => $this->payPass($passId, $source, $providerRef));
+    }
+
+    private function payPass(int $passId, string $source, ?string $providerRef): array
+    {
+        $p = $this->one('SELECT * FROM passes WHERE id = ? FOR UPDATE', [$passId]) ?? throw new RuleViolation('no_pass');
+        if ($p['status'] === 'pending') {
+            $now = $this->now();
+            $days = (int) $p['validity_days'];
+            // 365 nap = 1 naptári év, így szökőévben sem lesz egy nappal rövidebb.
+            $until = $p['validity_days'] === null ? null
+                : $now->modify($days % 365 === 0 ? '+' . $days / 365 . ' years' : "+$days days")->format('Y-m-d');
+            $this->run("UPDATE passes SET status = 'active', valid_until = ? WHERE id = ?", [$until, $passId]);
+            $this->ledger($passId, null, (int) $p['credits'], 'purchase');
+            $this->payment(null, $passId, (int) $p['price_huf'], $source, $providerRef);
+            $this->tell('pass_paid', $this->passInfo($p['token']) + ['online_now' => $source !== 'manual']);
+        }
+        return $this->passInfo($p['token']);
     }
 
     /**
@@ -729,6 +751,7 @@ final class Studio
     /** A kézi befizetés sora törlődik. Az online fizetésé név nélkül megmarad, mert a könyveléshez tovább kell. */
     private function forgetPayment(string $column, int $id): void
     {
+        $this->run("DELETE FROM checkouts WHERE $column = ?", [$id]);
         $this->run("DELETE FROM payments WHERE $column = ? AND source = 'manual'", [$id]);
         $this->run("UPDATE payments SET $column = NULL WHERE $column = ?", [$id]);
     }
@@ -751,13 +774,147 @@ final class Studio
         });
     }
 
+    private function holdUntil(): DateTimeImmutable
+    {
+        return $this->now()->modify('+' . self::HOLD_MINUTES . ' minutes');
+    }
+
+    private function addCheckout(?int $bookingId, ?int $passId, int $amount): void
+    {
+        if ($amount < self::MIN_CARD_HUF) {
+            throw new RuleViolation('card_off');
+        }
+        $this->run(
+            'INSERT INTO checkouts (token, booking_id, pass_id, amount_huf, created_at, expires_at, next_check_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [bin2hex(random_bytes(16)), $bookingId, $passId, $amount, $this->sql($this->now()),
+                $this->sql($this->holdUntil()), $this->sql($this->now()->modify('+2 minutes'))]
+        );
+    }
+
+    /** Egy megkezdett online fizetés. $by: melyik oszlop alapján keressük. */
+    public function checkout(string|int $value, string $by = 'token'): array
+    {
+        if (!in_array($by, ['token', 'provider_ref', 'booking_id', 'pass_id'], true)) {
+            throw new InvalidArgumentException($by);
+        }
+        $c = $this->one(
+            "SELECT x.*, c.email, b.status AS booking_status, b.payment_status, b.seats, b.cancel_token,
+                    s.starts_at, l.name AS location, l.address, p.token AS pass_token, p.credits
+             FROM checkouts x
+             LEFT JOIN bookings b ON b.id = x.booking_id
+             LEFT JOIN class_sessions s ON s.id = b.session_id
+             LEFT JOIN locations l ON l.id = s.location_id
+             LEFT JOIN passes p ON p.id = x.pass_id
+             JOIN customers c ON c.id = COALESCE(b.customer_id, p.customer_id)
+             WHERE x.$by = ?",
+            [$value]
+        ) ?? throw new RuleViolation('no_checkout');
+        return $c + [
+            'expired' => $c['expires_at'] <= $this->sql($this->now()),
+            'expires_ts' => (new DateTimeImmutable($c['expires_at'], $this->tz))->getTimestamp(),
+            'title' => $c['booking_id'] !== null
+                ? $c['location'] . ', ' . (new DateTimeImmutable($c['starts_at']))->format('Y. m. d. H:i') . ", {$c['seats']} fő"
+                : "Pilates bérlet, {$c['credits']} alkalom",
+        ];
+    }
+
+    public function checkoutOpened(int $id, string $providerRef, string $url): void
+    {
+        $this->run('UPDATE checkouts SET provider_ref = ?, url = ? WHERE id = ?', [$providerRef, $url, $id]);
+    }
+
+    /**
+     * Az ellenőrizendő fizetések kódja. Lefoglalja őket, így két egyszerre futó kérés nem kérdez kétszer.
+     * $prefix: csak az ilyen kezdetű szolgáltatói azonosítók, mert az élő és a próbaoldal közös adatbázist használ,
+     * és egyik sem tud a másik fizetéseiről kérdezni.
+     */
+    public function dueCheckouts(string $prefix): array
+    {
+        $now = $this->sql($this->now());
+        $due = $this->run(
+            "SELECT id, token FROM checkouts WHERE status = 'open' AND next_check_at <= ?
+             AND (provider_ref IS NULL OR LEFT(provider_ref, ?) = ?) ORDER BY next_check_at LIMIT 10",
+            [$now, strlen($prefix), $prefix]
+        )->fetchAll();
+        return array_column(array_filter($due, fn (array $c) => $this->run(
+            'UPDATE checkouts SET next_check_at = ? WHERE id = ? AND next_check_at <= ?',
+            [$this->sql($this->now()->modify('+2 minutes')), $c['id'], $now]
+        )->rowCount() === 1), 'token');
+    }
+
+    /** Megérkezett az online fizetés. Többször is hívható, egyszer rögzít és egy levelet küld. */
+    public function checkoutPaid(int $id, string $source, string $paymentRef): void
+    {
+        $this->finishCheckout($id, 'paid', function (array $c, ?array $b) use ($source, $paymentRef) {
+            if ($b === null) {
+                $this->payPass((int) $c['pass_id'], $source, $paymentRef);
+                return;
+            }
+            $bookingId = (int) $b['id'];
+            $this->payBooking($b, $source, $paymentRef);
+            if ($b['status'] === 'pending') {
+                $this->run("UPDATE bookings SET status = 'confirmed' WHERE id = ?", [$bookingId]);
+                $this->tellBooking('booked', $bookingId, ['by_guest' => true]);
+            } else {
+                // Fizetés közben maradt el az óra: a pénz visszajár.
+                $this->tellBooking('cancelled_by_instructor', $bookingId, ['refunded' => true]);
+            }
+        });
+    }
+
+    /** Nem lett fizetés: a hely felszabadul. */
+    public function checkoutClosed(int $id): void
+    {
+        $this->finishCheckout($id, 'closed', function (array $c, ?array $b) {
+            if ($b && $b['status'] === 'pending') {
+                $this->release($b, false);
+            }
+        });
+    }
+
+    private function finishCheckout(int $id, string $status, Closure $work): void
+    {
+        $bookingId = $this->one('SELECT booking_id FROM checkouts WHERE id = ?', [$id])['booking_id'] ?? null;
+        $this->tx(function () use ($id, $status, $work, $bookingId) {
+            $b = null;
+            if ($bookingId !== null) {
+                $this->one(
+                    'SELECT id FROM class_sessions WHERE id = (SELECT session_id FROM bookings WHERE id = ?) FOR UPDATE', [$bookingId]
+                );
+                $b = $this->one('SELECT * FROM bookings WHERE id = ? FOR UPDATE', [$bookingId]);
+            }
+            $c = $this->one('SELECT * FROM checkouts WHERE id = ? FOR UPDATE', [$id]);
+            if ($c && $c['status'] === 'open') {
+                $this->run('UPDATE checkouts SET status = ? WHERE id = ?', [$status, $id]);
+                $work($c, $b);
+            }
+            return [];
+        });
+    }
+
+    /** A visszajáró befizetés adatai. */
+    public function refundable(int $bookingId): array
+    {
+        return $this->one(
+            "SELECT p.source, p.provider_ref, p.amount_huf FROM payments p JOIN bookings b ON b.id = p.booking_id
+             WHERE b.id = ? AND b.payment_status = 'refund_due'",
+            [$bookingId]
+        ) ?? throw new RuleViolation('changed');
+    }
+
+    public function markRefunded(int $bookingId): void
+    {
+        $this->run("UPDATE bookings SET payment_status = 'refunded' WHERE id = ? AND payment_status = 'refund_due'", [$bookingId]);
+    }
+
     /** Név, egyenleg, érvényesség a titkos kód alapján. */
     public function passInfo(string $token): array
     {
         $p = $this->one(
             'SELECT p.id, p.customer_id, p.token, p.status, p.valid_until, p.validity_days, p.credits, p.price_huf, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
-                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
+                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by,
+                    (SELECT status FROM checkouts WHERE pass_id = p.id) AS checkout
              FROM passes p JOIN customers c ON c.id = p.customer_id WHERE p.token = ?',
             [$token]
         );
@@ -788,7 +945,7 @@ final class Studio
                 "SELECT s.id, s.starts_at, s.capacity, l.name AS location, COALESCE(SUM(b.seats), 0) AS taken
                  FROM class_sessions s
                  JOIN locations l ON l.id = s.location_id
-                 LEFT JOIN bookings b ON b.session_id = s.id AND b.status = 'confirmed'
+                 LEFT JOIN bookings b ON b.session_id = s.id AND b.status IN ('confirmed', 'pending')
                  WHERE s.status = 'open' AND s.starts_at BETWEEN ? AND ?
                  GROUP BY s.id, s.starts_at, s.capacity, l.name
                  ORDER BY ABS(TIMESTAMPDIFF(MINUTE, s.starts_at, ?)), s.id",
@@ -891,12 +1048,13 @@ final class Studio
             "SELECT b.*, (SELECT source FROM payments WHERE booking_id = b.id) AS paid_by, c.email FROM bookings b
              JOIN customers c ON c.id = b.customer_id
              JOIN class_sessions s ON s.id = b.session_id
-             WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due' OR s.status <> 'open')
+             WHERE s.starts_at > ? AND (b.status IN ('confirmed', 'pending') OR b.payment_status IN ('refund_due', 'refunded')
+                 OR (s.status <> 'open' AND NOT EXISTS (SELECT 1 FROM checkouts x WHERE x.booking_id = b.id AND x.status = 'closed')))
              ORDER BY b.status, b.name",
             [$since]
         ) as $b) {
             $sessions[$b['session_id']]['bookings'][] = $b;
-            $sessions[$b['session_id']]['taken'] += $b['status'] === 'confirmed' ? (int) $b['seats'] : 0;
+            $sessions[$b['session_id']]['taken'] += $b['status'] !== 'cancelled' ? (int) $b['seats'] : 0;
         }
         return array_values($sessions);
     }
@@ -914,15 +1072,18 @@ final class Studio
         )->fetchAll();
     }
 
+    /** Az eladott és a fizetésre váró bérletek. A félbehagyott online vásárlás nem látszik. */
     public function passList(): array
     {
         return $this->run(
             'SELECT p.id, p.token, p.status, p.valid_until, p.valid_until < ? AS expired, p.credits, p.price_huf, t.name AS type, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
-                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
+                    p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by,
+                    (SELECT status FROM checkouts WHERE pass_id = p.id) AS checkout
              FROM passes p
              JOIN customers c ON c.id = p.customer_id
              JOIN pass_types t ON t.id = p.pass_type_id
+             WHERE p.status = \'active\' OR NOT EXISTS (SELECT 1 FROM checkouts x WHERE x.pass_id = p.id AND x.status = \'closed\')
              ORDER BY p.id DESC',
             [$this->now()->format('Y-m-d')]
         )->fetchAll();

@@ -9,6 +9,8 @@ jsonEndpoint(function () {
         throw new RuleViolation('too_many');
     }
 
+    $method = ($in['payment'] ?? '') === 'card' ? 'card' : 'cash';
+    $payments = $method === 'card' ? payments() : null;
     $b = studio()->book(
         (int) ($in['sessionId'] ?? 0),
         inputText($in, 'requestKey', 36) ?? '',
@@ -18,9 +20,12 @@ jsonEndpoint(function () {
         inputText($in, 'phone', 40),
         inputText($in, 'passToken', 32),
         inputText($in, 'note', 500),
-        ($in['payment'] ?? '') === 'card' ? 'card' : 'cash',
+        $method,
         true,
     );
+    if ($payments && $b['method'] === 'card') {
+        return ['payUrl' => $payments->start(studio()->checkout((int) $b['id'], 'booking_id'))];
+    }
     return ['id' => (int) $b['id'], 'method' => $b['method'], 'email' => mailConfig() !== null];
 });
 sendQueuedMail();

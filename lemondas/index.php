@@ -44,7 +44,7 @@ $cancelled = $b && $b['status'] === 'cancelled';
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Foglalás lemondása – Énidőm Beával Pilates</title>
-  <link rel="stylesheet" href="../style.css?v=8">
+  <link rel="stylesheet" href="../style.css?v=9">
   <link rel="icon" href="../favicon.ico" type="image/x-icon">
   <style>
     main { max-width: 520px; margin: 0 auto; padding: 40px 20px 60px; }
@@ -78,7 +78,7 @@ $cancelled = $b && $b['status'] === 'cancelled';
           <?= $b['method'] === 'pass' ? 'A bérletedről levont alkalom ezért nem jár vissza.' : ($b['payment_status'] === 'paid' ? 'A kifizetett óradíj ezért nem jár vissza.' : '') ?>
           A lemondással a helyed felszabadul más számára.</p>
       <?php else: ?>
-        <p>Díjmentesen lemondhatod eddig: <strong><?= h(Letters::when($b['deadline'])) ?></strong>.<?= $b['method'] === 'pass' ? ' Az alkalom visszakerül a bérletedre.' : '' ?></p>
+        <p>Díjmentesen lemondhatod eddig: <strong><?= h(Letters::when($b['deadline'])) ?></strong>.<?= $b['method'] === 'pass' ? ' Az alkalom visszakerül a bérletedre.' : ($b['payment_status'] === 'paid' ? ' A kifizetett óradíj visszajár.' : '') ?></p>
       <?php endif ?>
       <form method="post"><?php if ($b['late']): ?><input type="hidden" name="late" value="1"><?php endif ?><button>Lemondom a foglalást</button></form>
     <?php endif ?>

@@ -22,7 +22,9 @@ function payment(array $x, bool $paid): string
 {
     return match (true) {
         $x['method'] === 'pass' => 'Bérletből, az alkalom már le van vonva',
+        $paid && str_ends_with((string) $x['paid_by'], '-proba') => '💳 Online fizetve (csak próba, nem jött pénz)',
         $paid => ($x['paid_by'] === 'manual' ? '💵 Helyben fizetve ✓' : '💳 Online fizetve ✓'),
+        ($x['checkout'] ?? '') === 'open' || ($x['status'] ?? '') === 'pending' && isset($x['session_id']) => '💳 Online fizetés folyamatban',
         $x['method'] === 'card' => '💳 Online fizetést választott, még nincs kifizetve',
         default => '💵 Helyben fizet, még nem fizetett',
     };
@@ -68,6 +70,7 @@ function bookingPanel(array $b): void
     // Ez a lényeg: első pillantásra látszódjon, érvényes-e a foglalás.
     [$class, $verdict] = match (true) {
         $b['status'] === 'cancelled' => ['bad', '✗ Nem érvényes: lemondták'],
+        $b['status'] === 'pending' => ['bad', '✗ Nem érvényes: nincs kifizetve'],
         $b['arrived_at'] !== null => ['used', '✓ Már beolvasva, megjött'],
         !$b['today'] => ['bad', '✗ Nem mai órára szól'],
         default => ['good', '✓ Érvényes foglalás'],
@@ -137,9 +140,9 @@ function passPanel(array $p): void
       <?= $use('') ?><?= choice('Melyik mai órára?', 'target', $targets + ['' => 'Óra nélkül'], array_key_first($targets)) ?><?= choice('Mennyit?', 'count', $counts) ?>
       <button>Levonás</button></form>
       <?php if ($p['bookings']): ?></details><?php endif ?>
-    <?php elseif ($p['status'] !== 'active'): ?>
+    <?php elseif ($p['status'] !== 'active' && $p['checkout'] !== 'open'): ?>
       <?= form('pass_paid', (int) $p['id']) ?><button>Helyben kifizette: <?= ft($p['price_huf']) ?></button></form>
-    <?php else: ?><p class="full"><?= $paid ? 'A mai foglalásán kívül erről a bérletről' : 'Erről a bérletről' ?> már nem lehet levonni, mert <?= $why ?>.</p><?php endif ?>
+    <?php elseif ($p['status'] === 'active'): ?><p class="full"><?= $paid ? 'A mai foglalásán kívül erről a bérletről' : 'Erről a bérletről' ?> már nem lehet levonni, mert <?= $why ?>.</p><?php endif ?>
     </section>
     <?php
 }
@@ -174,12 +177,16 @@ function sessionCard(array $s, array $passes, bool $open): void
           <strong><?= h($b['name']) ?></strong><?= $b['seats'] > 1 ? ', ' . h($b['seats']) . ' fő' : '' ?>
           <span class="pay"><?= h(match (true) {
               $b['payment_status'] === 'refund_due' => 'lemondva, visszajár ' . ft($b['price_huf']),
+              $b['payment_status'] === 'refunded' => 'lemondva, visszaadva ' . ft($b['price_huf']) . ' ✓',
               $b['status'] === 'cancelled' => 'lemondva',
               $b['method'] === 'pass' => 'Bérletből',
               default => payment($b, $b['payment_status'] === 'paid') . ': ' . ft($b['price_huf']),
           }) ?></span>
           <small><a href="mailto:<?= h($b['email']) ?>"><?= h($b['email']) ?></a><?php if ($b['phone']): ?> · <a href="tel:<?= h(preg_replace('/[^\d+]/', '', $b['phone'])) ?>"><?= h($b['phone']) ?></a><?php endif ?></small>
           <?php if ($b['note']): ?><small>„<?= h($b['note']) ?>”</small><?php endif ?>
+          <?php if ($b['payment_status'] === 'refund_due'): $cash = $b['paid_by'] === 'manual'; ?>
+            <?= form('booking_refund', $bid, $id, $cash ? 'Visszaadtad a vendégnek a pénzt?' : 'Visszaküldöd a kártyájára: ' . ft($b['price_huf']) . '?') ?><button><?= $cash ? 'Visszaadtam a pénzt' : 'Pénz visszaküldése a kártyára' ?></button></form>
+          <?php endif ?>
           <?php if ($b['status'] === 'confirmed'): ?>
           <?php if ($today || $b['arrived_at']): ?><?= arrival($b, $id) ?><?php endif ?>
           <div class="row">
@@ -221,7 +228,7 @@ function passCard(array $p, bool $active): void
         <span class="count<?= $p['expired'] ? ' full' : '' ?>"><?= $p['status'] !== 'active' ? 'Nincs fizetve' : ($p['expired'] ? 'Lejárt, ' : '') . h($p['balance']) . ' alkalom' ?></span></summary>
         <small><?= h($p['email']) ?></small>
         <?php if ($p['status'] === 'pending'): ?>
-          <p><?= ft($p['price_huf']) ?></p><?= form('pass_paid', $pid) ?><button>Helyben kifizette</button></form>
+          <p><?= ft($p['price_huf']) ?></p><?php if ($p['checkout'] !== 'open'): ?><?= form('pass_paid', $pid) ?><button>Helyben kifizette</button></form><?php endif ?>
         <?php else: ?>
           <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? ($p['expired'] ? 'lejárt: ' : 'érvényes eddig: ') . h(day($p['valid_until'])) : 'nem jár le.' ?></p>
           <?php if ($active): ?>
@@ -243,7 +250,7 @@ function passCard(array $p, bool $active): void
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Oktatói oldal</title>
-  <link rel="stylesheet" href="../style.css?v=8">
+  <link rel="stylesheet" href="../style.css?v=9">
   <style>
     main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
     h1 { font-size: 26px; margin-bottom: 12px; }
@@ -387,6 +394,12 @@ function passCard(array $p, bool $active): void
       <details class="card"><summary><?= $l ? '<strong>' . h($l['name']) . '</strong>' : 'Új helyszín' ?></summary><?= form('location_save', (int) ($l['id'] ?? 0)) ?>
         <?= field('Név', 'name', $l['name'] ?? '', 'text', 'required maxlength="100"') ?><?= field('Cím', 'address', $l['address'] ?? '', 'text', 'required maxlength="200"') ?><button>Mentés</button></form></details>
     <?php endforeach ?>
+    <h2>Online fizetés</h2>
+    <p><?= match (paymentMode()) {
+        'live' => 'Be van kapcsolva.',
+        'test' => 'Próba mód: valódi pénz nem mozog, csak a Stripe próbakártyáival lehet fizetni.',
+        default => 'Nincs bekapcsolva, a vendégek csak a helyben fizetést látják.',
+    } ?></p>
     <h2>Levélküldés</h2><?= form('mail_test') ?><button>Próbalevél küldése</button></form>
     <h2>Kilépés</h2><?= form('logout') ?><button>Kilépés</button></form>
   <?php endif ?>

@@ -8,6 +8,7 @@ require __DIR__ . '/../src/Studio.php';
 require __DIR__ . '/../src/Qr.php';
 require __DIR__ . '/../src/Letters.php';
 require __DIR__ . '/../src/Outbox.php';
+require __DIR__ . '/../src/Payments.php';
 
 $db = new PDO(getenv('TEST_DSN') ?: exit("TEST_DSN hiányzik\n"), getenv('TEST_USER') ?: null, getenv('TEST_PASSWORD') ?: null);
 $clockNow = new DateTimeImmutable('now');
@@ -286,10 +287,11 @@ preg_match('#src="data:image/png;base64,([^"]+)"#', $got[0]['html'], $img);
 check('a levélben QR-kép van az oktatói oldal címével', base64_encode(Qr::png("https://pelda.hu/proba/oktato/?berlet={$mp['token']}")), $img[1] ?? '');
 // Fizetési mód: a választás még nem fizetés
 $cs = $m->addSession(2, $local('+8 days 18:00'), 60, 9, 2500)['id'];
-$on = $m->book($cs, key16(), 'Online Ottó', 'otto@example.com', 1, null, null, null, 'card');
-check('online választás: nincs fizetettnek jelölve, a levél is ezt írja', ['card', 'unpaid', []],
-    [$on['method'], $on['payment_status'], $has($take()[0], '2 500 Ft, online fizetés, még nincs kifizetve')]);
-$m->markBookingPaid((int) $on['id'], 'stripe', 'pi_1');
+$on = $m->book($cs, key16(), 'Online Ottó', 'otto@example.com', 1, null, null, null, 'card', true);
+check('online választás: fogja a helyet, de még nem érvényes, és nem megy levél', ['card', 'unpaid', 'pending', 0],
+    [$on['method'], $on['payment_status'], $on['status'], count($take())]);
+$m->checkoutPaid((int) $m->checkout((int) $on['id'], 'booking_id')['id'], 'stripe', 'pi_1');
+check('fizetés után megy a levél', [], $has($take()[0], '2 500 Ft, fizetve online'));
 $cash = $m->book($cs, key16(), 'Helyi Hédi', 'hedi@example.com', 1);
 $m->markBookingPaid((int) $cash['id']);
 check('az oktatói lista mutatja, ki mivel fizetett', ['Helyi Hédi' => 'manual', 'Online Ottó' => 'stripe'],
@@ -297,12 +299,10 @@ check('az oktatói lista mutatja, ki mivel fizetett', ['Helyi Hédi' => 'manual'
 check('a beolvasott foglalásnál is látszik', 'stripe', $m->bookingInfo($on['cancel_token'])['paid_by']);
 $take();
 $op = $m->orderPass(2, 'Online Ottó', 'otto@example.com', null, 'card', true);
-$got = $take();
-check('weboldalon rendelt bérlet: egy levél, nincs kifizetve', [1, []], [count($got), $has($got[0], 'online fizetés, még nincs kifizetve', 'a kifizetéstől számított 1 napig')]);
-check('rendelt bérlet: választott mód, még nem használható', ['card', null, 'pending', 0],
-    [($i = $m->passInfo($op['token']))['method'], $i['paid_by'], $i['status'], (int) $i['balance']]);
-$m->markPassPaid((int) $op['id'], 'stripe', 'pi_2');
-check('online fizetett bérlet levele', [], $has($take()[0], 'fizetve online'));
+check('online rendelt bérlet: fizetésig nincs levél, és nem használható', [0, 'card', null, 'pending', 0],
+    [count($take()), ($i = $m->passInfo($op['token']))['method'], $i['paid_by'], $i['status'], (int) $i['balance']]);
+$m->checkoutPaid((int) $m->checkout((int) $op['id'], 'pass_id')['id'], 'stripe', 'pi_2');
+check('online fizetett bérlet levele az elállási tájékoztatóval', [], $has($take()[0], 'fizetve online', '/elallas/'));
 check('a napi korlátba a bérletigény is beleszámít', 2, $m->recentBookings('otto@example.com'));
 $lateId = $m->addSession(2, $local('+10 hours'), 60, 4, 2500)['id'];
 $lb = $m->book($lateId, key16(), 'Dóra', 'dora@example.com', 1, null, $mp['token']);
@@ -380,6 +380,122 @@ check('az online befizetés név nélkül megmarad, a kézi nem', [1, 0],
     [$count("payments WHERE provider_ref = 'pi_regi' AND booking_id IS NULL"), $count("payments WHERE source = 'manual' AND booking_id IS NULL AND pass_id IS NULL")]);
 check('másodszorra nincs mit törölni', ['bookings' => 0, 'passes' => 0, 'customers' => 0], $s->purge());
 $clockNow = $realNow;
+
+// Online fizetés: a Stripe helyett egy utánzat, amely ugyanazokat a válaszokat adja
+$stripe = []; $calls = []; $down = false;
+$fake = function (string $method, string $path, array $p = [], ?string $key = null) use (&$stripe, &$calls, &$down): array {
+    $calls[] = "$method $path";
+    if ($down) {
+        throw new StripeError('nem érhető el');
+    }
+    if ($path === 'checkout/sessions') {
+        $id = 'cs_test_' . substr($key, 0, 12);
+        return $stripe[$id] ??= ['id' => $id, 'url' => "https://stripe.pelda/$id", 'status' => 'open', 'payment_status' => 'unpaid',
+            'payment_intent' => null, 'params' => $p];
+    }
+    if ($path === 'refunds') {
+        return ['id' => 're_1', 'for' => $p['payment_intent']];
+    }
+    preg_match('#^checkout/sessions/([^/]+)(/expire)?$#', $path, $x);
+    $s = $stripe[$x[1]] ?? throw new StripeError('nincs ilyen', 404);
+    if ($x[2] ?? '') {
+        $s['status'] === 'open' || throw new StripeError('már nem nyitott', 400);
+        $stripe[$x[1]]['status'] = 'expired';
+    }
+    return $stripe[$x[1]];
+};
+$pay = new Payments($m, $fake, 'https://pelda.hu/proba');
+$guestPays = function (array $c) use (&$stripe) {
+    $id = $c['provider_ref'];
+    $stripe[$id] = ['status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => "pi_$id"] + $stripe[$id];
+};
+$co = fn (array $b) => $m->checkout((int) $b['id'], 'booking_id');
+$state = fn (array $b) => array_values($db->query("SELECT status, payment_status FROM bookings WHERE id = {$b['id']}")->fetch());
+$card = fn (int $sid, string $who, ?string $key = null) => $m->book($sid, $key ?? key16(), $who, md5($who) . '@example.com', 1, null, null, null, 'card', true);
+$take();
+
+$ps = $m->addSession(2, $local('+9 days 18:00'), 60, 2, 2500)['id'];
+$k = key16();
+$b1 = $card($ps, 'Panna', $k);
+$url = $pay->start($co($b1));
+$params = $stripe[$co($b1)['provider_ref']]['params'];
+check('a Stripe a forint százszorosát kapja', [250000, 'huf'], [$params['line_items'][0]['price_data']['unit_amount'], $params['line_items'][0]['price_data']['currency']]);
+check('a fizetési határidő a Stripe 30 perces minimuma felett van', true, $params['expires_at'] - time() > 31 * 60);
+check('dupla kattintás: ugyanaz a foglalás és ugyanaz a fizetési oldal', [$b1['id'], $url], [$card($ps, 'Panna', $k)['id'], $pay->start($co($b1))]);
+$b2 = $card($ps, 'Réka');
+$pay->start($co($b2));
+check('a függő fizetés is foglalja a helyet', 'full', code(fn () => $m->book($ps, key16(), 'Z', 'z@example.com', 1)));
+check('az oktató látja, de a férőhely nem mehet alá', [2, 'capacity_low'], [$find($ps)['taken'], code(fn () => $m->updateSession($ps, $local('+9 days 18:00'), 60, 1, 2500))]);
+$pay->settle($co($b1));
+check('fizetés nélkül visszatérve semmi nem változik', ['pending', 'unpaid'], $state($b1));
+$guestPays($co($b1));
+$pay->settle($co($b1));
+$pay->settle($co($b1));
+$got = $take();
+check('fizetés: érvényes foglalás, egy befizetés, egy levél', [['confirmed', 'paid'], 1, 1],
+    [$state($b1), (int) $scalar("SELECT COUNT(*) FROM payments WHERE booking_id = {$b1['id']} AND amount_huf = 2500"), count($got)]);
+check('próba módban a levélben is látszik, hogy próba', [], $has($got[0], 'fizetve online (próba)'));
+$pay->abandon($co($b2)['token']);
+check('mégsem kéri: a hely felszabadul, levél nincs', [['cancelled', 'unpaid'], 'closed', 0, 1],
+    [$state($b2), $co($b2)['status'], count($take()), $find($ps)['taken']]);
+check('a félbehagyott foglalás nem látszik az oktatónak', ['Panna'], array_column($find($ps)['bookings'], 'name'));
+
+// Fizetett, de becsukta az ablakot; illetve otthagyta a fizetést
+$b3 = $card($ps, 'Sára');
+$pay->start($co($b3));
+$pay->sweep();
+check('a friss fizetést még nem kérdezzük', ['pending', 'unpaid'], $state($b3));
+$guestPays($co($b3));
+$clockNow = $realNow->modify('+3 minutes');
+$pay->sweep();
+check('visszatérés nélkül is rögzül', ['confirmed', 'paid'], $state($b3));
+$clockNow = $realNow;
+$m->cancelByInstructor((int) $b3['id'], true);
+check('visszajáró pénz', 'refund_due', $state($b3)[1]);
+$pay->refund((int) $b3['id']);
+check('visszaküldve a kártyára, másodszor nem', ['refunded', 'changed', 1],
+    [$state($b3)[1], code(fn () => $pay->refund((int) $b3['id'])), count(array_keys($calls, 'POST refunds'))]);
+$b3b = $card($ps, 'Másik oldalon fizető');
+$m->checkoutPaid((int) $co($b3b)['id'], 'stripe', 'pi_masik');
+$m->cancelByInstructor((int) $b3b['id'], true);
+check('más módban indított fizetést nem küld vissza', ['other_mode', 'refund_due'],
+    [code(fn () => $pay->refund((int) $b3b['id'])), $state($b3b)[1]]);
+
+$b4 = $card($ps, 'Teri');
+$pay->start($co($b4));
+$clockNow = $realNow->modify('+40 minutes');
+(new Payments($m, $fake, '', true))->sweep();
+check('az élő oldal nem nyúl a próbaoldal fizetéséhez', ['pending', 'unpaid'], $state($b4));
+$pay->sweep();
+check('lejárt fizetési idő: a hely felszabadul', ['cancelled', 'unpaid'], $state($b4));
+$clockNow = $realNow;
+$take();
+
+// Az óra fizetés közben marad el
+$b5 = $card($ps, 'Vali');
+$pay->start($co($b5));
+$m->cancelSession($ps);
+$guestPays($co($b5));
+$take();
+$pay->settle($co($b5));
+check('közben elmaradt óra kifizetve: visszajár, és levél megy róla', [['cancelled', 'refund_due'], []], [$state($b5), $has($take()[0], 'visszajár, visszaküldjük')]);
+
+$ns = $m->addSession(2, $local('+9 days 20:00'), 60, 5, 2500)['id'];
+$down = true;
+$b6 = $card($ns, 'Zita');
+check('a Stripe nem érhető el: hiba, és a hely felszabadul', ['pay_failed', ['cancelled', 'unpaid']], [code(fn () => $pay->start($co($b6))), $state($b6)]);
+$down = false;
+check('30 percen belül kezdődő órára nincs online fizetés', 'card_late', code(fn () => $card($m->addSession(2, $local('+20 minutes'), 60, 5, 2500)['id'], 'Kati')));
+$pp = $m->orderPass(3, 'Dóra', 'dora@example.com', null, 'card', true);
+$pay->start($m->checkout((int) $pp['id'], 'pass_id'));
+$guestPays($m->checkout((int) $pp['id'], 'pass_id'));
+$pay->settle($m->checkout((int) $pp['id'], 'pass_id'));
+$pay->settle($m->checkout((int) $pp['id'], 'pass_id'));
+check('bérlet online: 10 alkalom egyszer jóváírva', ['active', 10, 'stripe-proba'], [($i = $m->passInfo($pp['token']))['status'], (int) $i['balance'], $i['paid_by']]);
+$px = $m->orderPass(3, 'Dóra', 'dora@example.com', null, 'card', true);
+$pay->start($m->checkout((int) $px['id'], 'pass_id'));
+$pay->abandon($m->checkout((int) $px['id'], 'pass_id')['token']);
+check('félbehagyott bérletvásárlás nem látszik a listában', false, in_array($px['id'], array_column($m->passList(), 'id'), true));
 
 // Versenyhelyzet: külön PHP folyamatok egyszerre
 check('30 egyidejű foglalás 5 helyre', ['full' => 25, 'ok' => 5], race(30, [session('+4 days', 5)]));
