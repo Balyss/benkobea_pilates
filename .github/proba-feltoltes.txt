@@ -16,3 +16,4 @@
 2026-12-31 16: rövid oldalcímek .html nélkül
 2026-12-31 17: a rövid címek ellenőrzése a friss oldalakra is
 2026-12-31 18: beolvasáskor színes jelzés, érvényes-e a bérlet
+2026-12-31 19: online fizetés Stripe-pal (próba)
