@@ -147,13 +147,13 @@ function termFields(array $v): string
 function sessionCard(array $s, array $passes, bool $open): void
 {
     $id = (int) $s['id'];
-    $off = $s['status'] === 'cancelled';
+    $off = $s['status'] !== 'open';
     $editable = !$off && !$s['past'];
     $today = substr($s['starts_at'], 0, 10) === (new DateTimeImmutable('now', new DateTimeZone('Europe/Budapest')))->format('Y-m-d');
     ?>
-    <details class="card<?= $off ? ' off' : '' ?>" id="ora-<?= $id ?>"<?= $open ? ' open' : '' ?>>
+    <details class="card<?= $off ? ' off elmarad' : '' ?>" id="ora-<?= $id ?>"<?= $open ? ' open' : '' ?>>
       <summary><span><strong><?= h(when($s['starts_at'])) ?></strong><small><?= h($s['location']) ?></small></span>
-        <span class="count<?= !$off && $s['taken'] >= $s['capacity'] ? ' full' : '' ?>"><?= $off ? 'Elmarad' : h($s['taken'] . ' / ' . $s['capacity']) . ' fő' ?></span></summary>
+        <span class="count<?= $off || $s['taken'] >= $s['capacity'] ? ' full' : '' ?>"><?= $off ? 'Elmarad' : h($s['taken'] . ' / ' . $s['capacity']) . ' fő' ?></span></summary>
       <?php foreach ($s['bookings'] as $b): $bid = (int) $b['id']; ?>
         <div class="guest">
           <strong><?= h($b['name']) ?></strong><?= $b['seats'] > 1 ? ', ' . h($b['seats']) . ' fő' : '' ?>
@@ -188,7 +188,11 @@ function sessionCard(array $s, array $passes, bool $open): void
         <details><summary>Óra módosítása</summary><?= form('session_save', $id, $id) ?>
           <?= field('Időpont', 'starts_at', str_replace(' ', 'T', substr($s['starts_at'], 0, 16)), 'datetime-local') ?>
           <?= termFields($s) ?><button>Mentés</button></form>
-          <?= form('session_cancel', $id, $id, 'Biztosan elmarad ez az óra? Minden foglalása törlődik, és a vendégek értesítést kapnak.') ?><button class="danger">Ez az óra elmarad</button></form></details>
+          <?= form('session_cancel', $id, $id, 'Biztosan elmarad ez az óra? Minden foglalása törlődik, a vendégek értesítést kapnak, és az órarendben pirossal látszik, hogy elmarad.') ?><button class="danger">Ez az óra elmarad</button></form></details>
+      <?php elseif ($s['status'] === 'cancelled' && !$s['past']): ?>
+        <p>A vendégek az órarendben pirossal látják, hogy elmarad. Foglalni nem lehet rá.</p>
+        <div class="row"><?= form('session_restore', $id, $id) ?><button>Mégis megtartom</button></form>
+          <?= form('session_hide', $id, 0, 'Biztosan leveszed az órarendről? A vendégek ezután nem látják, hogy ez az óra elmarad.') ?><button class="plain">Levétel az órarendről</button></form></div>
       <?php endif ?>
     </details>
     <?php
@@ -214,6 +218,7 @@ function sessionCard(array $s, array $passes, bool $open): void
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 0 14px; margin: 8px 0; scroll-margin-top: 70px; }
     .card[open] { padding-bottom: 12px; }
     .off { opacity: .7; }
+    .off.elmarad { opacity: 1; background: #fbe9e5; border-color: #e3a599; }
     summary { cursor: pointer; padding: 12px 0; color: var(--sage-deep); }
     .card > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: inherit; }
     .count { white-space: nowrap; font-weight: 600; }
@@ -226,6 +231,7 @@ function sessionCard(array $s, array $passes, bool $open): void
     .check input { width: 20px; height: 20px; vertical-align: middle; }
     .pass { padding-bottom: 14px; }
     button.plain { background: var(--sand); color: inherit; margin-top: 8px; }
+    .row button.plain { margin-top: 0; }
     .pass h2 { margin: 16px 0 0; }
     .verdict { margin: 14px 0 0; padding: 16px 12px; border-radius: 12px; font-size: 22px; font-weight: 700; text-align: center; color: #fff; }
     .good { background: #2f7d4f; }
@@ -272,7 +278,7 @@ function sessionCard(array $s, array $passes, bool $open): void
   <?php elseif ($tab === 'orak'):
     $passes = [];
     foreach ($s->passList() as $p) {
-        if ($p['status'] === 'active' && $p['balance'] > 0) {
+        if ($p['status'] === 'active' && $p['balance'] > 0 && !$p['expired']) {
             $passes[$p['id']] = "Bérlet: {$p['name']} ({$p['balance']} alkalom)";
         }
     }
@@ -296,12 +302,12 @@ function sessionCard(array $s, array $passes, bool $open): void
     <h2>Eladott bérletek</h2>
     <?php foreach ($s->passList() as $p): $pid = (int) $p['id']; ?>
       <details class="card"><summary><span><strong><?= h($p['name']) ?></strong><small><?= h($p['type']) ?></small><small><?= h(payment($p, $p['status'] === 'active')) ?></small></span>
-        <span class="count"><?= $p['status'] === 'active' ? h($p['balance']) . ' alkalom' : 'Nincs fizetve' ?></span></summary>
+        <span class="count<?= $p['expired'] ? ' full' : '' ?>"><?= $p['status'] !== 'active' ? 'Nincs fizetve' : ($p['expired'] ? 'Lejárt, ' : '') . h($p['balance']) . ' alkalom' ?></span></summary>
         <small><?= h($p['email']) ?></small>
         <?php if ($p['status'] === 'pending'): ?>
           <p><?= ft($p['price_huf']) ?></p><?= form('pass_paid', $pid) ?><button>Helyben kifizette</button></form>
         <?php else: ?>
-          <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? 'érvényes: ' . h($p['valid_until']) : 'nem jár le' ?>.</p>
+          <p>Vásárolt: <?= h($p['credits']) ?> alkalom, <?= $p['valid_until'] ? ($p['expired'] ? 'lejárt: ' : 'érvényes eddig: ') . h(day($p['valid_until'])) : 'nem jár le.' ?></p>
           <p><a href="./?berlet=<?= h($p['token']) ?>">Levonás a bérletből</a><small>Ugyanaz, mint a QR-kód beolvasása.</small></p>
           <?= form('pass_mail', $pid) ?><button>QR-kód küldése emailben</button></form>
           <p><a href="../orarend.html#berlet=<?= h($p['token']) ?>">Bérletes foglalási link</a><small>Ezt a linket csak a bérlet tulajdonosának küldd el.</small></p>
@@ -321,7 +327,8 @@ function sessionCard(array $s, array $passes, bool $open): void
         <?= $r ? '' : choice('Helyszín', 'location', array_column($s->locations(), 'name', 'id')) ?>
         <?= choice('Nap', 'weekday', DAYS, $r['weekday'] ?? 1) ?>
         <?= field('Kezdés', 'start_time', substr($r['start_time'] ?? '', 0, 5), 'time') ?>
-        <?= termFields($r) ?><?= check('Aktív', 'active', (bool) ($r['active'] ?? true)) ?><button>Mentés</button></form></details>
+        <?= termFields($r) ?><?= check('Aktív', 'active', (bool) ($r['active'] ?? true)) ?><button>Mentés</button></form>
+        <?php if ($r): ?><?= form('rule_delete', (int) $r['id'], 0, 'Biztosan törlöd ezt a heti órát? A jövőbeli órái lekerülnek az órarendről. Amelyikre már foglaltak, az megmarad.') ?><button class="danger">Heti óra törlése</button></form><?php endif ?></details>
     <?php endforeach ?>
     <h2>Bérletfajták</h2>
     <small>A Bérletek oldalon olvasható szöveg és ár nem innen jön, azt külön kell átírni.</small>
@@ -329,7 +336,7 @@ function sessionCard(array $s, array $passes, bool $open): void
       <details class="card<?= ($t['active'] ?? 1) ? '' : ' off' ?>"><summary><?= $t ? '<strong>' . h($t['name']) . '</strong><span class="count">' . ft($t['price_huf']) . '</span>' : 'Új bérletfajta' ?></summary>
         <?= form('type_save', (int) ($t['id'] ?? 0)) ?>
         <?= field('Név', 'name', $t['name'] ?? '', 'text', 'required maxlength="100"') ?><?= field('Alkalmak száma', 'credits', $t['credits'] ?? '', 'number') ?>
-        <?= field('Ár (Ft)', 'price', $t['price_huf'] ?? '', 'number') ?><?= field('Érvényesség napokban (üresen: nem jár le)', 'validity_days', $t['validity_days'] ?? '', 'number', '') ?>
+        <?= field('Ár (Ft)', 'price', $t['price_huf'] ?? '', 'number') ?><?= field('Érvényesség napokban (365 = 1 év, üresen: nem jár le)', 'validity_days', $t ? $t['validity_days'] : 365, 'number', '') ?>
         <?= check('Árulható', 'active', (bool) ($t['active'] ?? true)) ?><button>Mentés</button></form></details>
     <?php endforeach ?>
     <h2>Helyszínek</h2>

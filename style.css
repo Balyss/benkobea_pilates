@@ -179,6 +179,9 @@ button { font-family: inherit; cursor: pointer; }
 .badge { font-size: 12px; padding: 4px 12px; border-radius: 100px; }
 .badge-free { background: rgba(148,181,160,0.25); color: var(--sage-deep); }
 .badge-full { background: rgba(200,80,60,0.12); color: #b94030; }
+.session-off { background: #fbe9e5; border-color: #e3a599; }
+.session-off .session-time { color: #a93425; text-decoration: line-through; }
+.session-off .badge { background: #b3382a; color: #fff; font-size: 14px; font-weight: 600; padding: 7px 16px; }
 .empty-state { text-align: center; color: var(--muted-fg); padding: 60px 0; font-size: 15px; }
 .sessions-wrap { max-width: 760px; margin: 0 auto; }
 

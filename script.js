@@ -104,8 +104,9 @@ function renderSessions() {
     sessions.forEach(s => {
       const freeSpots = s.freeSpots;
       const isFull = freeSpots <= 0;
+      const canBook = !isFull && !s.cancelled;
       const row = document.createElement("div");
-      row.className = "session-row";
+      row.className = "session-row" + (s.cancelled ? " session-off" : "");
       row.innerHTML = `
         <div class="session-time">${s.startTime}</div>
         <div class="session-info">
@@ -113,10 +114,10 @@ function renderSessions() {
           <div class="session-meta">${s.durationMin} perc · ${formatHUF(s.priceHuf)}</div>
         </div>
         <div class="session-right">
-          <span class="badge ${isFull ? "badge-full" : "badge-free"}" id="badge-${s.id}">
-            ${isFull ? "Megtelt" : freeSpots + " szabad hely"}
+          <span class="badge ${canBook ? "badge-free" : "badge-full"}" id="badge-${s.id}">
+            ${s.cancelled ? "Ez az óra elmarad" : isFull ? "Megtelt" : freeSpots + " szabad hely"}
           </span>
-          ${!isFull ? `<button class="btn btn-primary btn-sm" onclick="openModal(${s.id})">Foglalás</button>` : ""}
+          ${canBook ? `<button class="btn btn-primary btn-sm" onclick="openModal(${s.id})">Foglalás</button>` : ""}
         </div>
       `;
       group.appendChild(row);

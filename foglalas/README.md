@@ -18,15 +18,17 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 - Túlfoglalás: foglaláskor az óra sora zárolódik, így az egyszerre érkezők sorban kapnak helyet.
 - Bérletnél a **foglalás** vonja le az alkalmat, fejenként egyet. A QR-kód beolvasásakor ezért a már lefoglalt vendégnél nincs mit levonni.
 - Lemondás 24 órával előtte: az alkalom visszajár. Később: elvész (ÁSZF 5. pont).
-- Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. Üres `validity_days` = nem jár le.
+- Az érvényesség a fizetés napjától számít, és az óra napján kell érvényesnek lennie. A `validity_days` 365: 1 naptári év (365 többszöröse mindig egész évet jelent). Üresen nem jár le. A lejárt bérletre visszakerült alkalomhoz (pl. elmaradt óra) az oktató kézzel hosszabbíthat.
 - Fizetési mód: `method` (cash = helyben, card = online) azt mondja meg, mit választott a vendég. Hogy mivel fizetett, azt a `payments.source` mutatja: `manual` = helyben, az oktató jelölte; minden más (pl. `stripe`) = online.
 - **Az online fizetés még nincs bekötve.** Aki ezt választja, annál mindenhol „még nincs kifizetve” látszik. A bekötés a `markPassPaid($id, 'stripe', $azonosító)` / `markBookingPaid(...)` lépést hívja, és onnantól „Online fizetve” jelenik meg. **Élesíteni csak a bekötés után, vagy az online választás elrejtésével szabad.**
 - Bérlet a `berlet.html` oldalon rendelhető (`../api/berlet.php`). Fizetésig nem használható.
 
 - Megőrzés: `Studio::purge()` az óra után egy évvel véglegesen törli a foglalást, az elfogyott, lejárt vagy ki nem fizetett bérletet egy évvel az utolsó mozgása után. Az órarend és az oktatói oldal megnyitásakor fut. A használható bérlet nem törlődik. Az `adatkezeles.html` ugyanezt írja, a kettőt együtt kell módosítani.
 - Heti óra módosításakor a foglalás nélküli órák követik a változást, a foglaltak a régi beállítással maradnak.
-- Az áthelyezett óra eredeti helyén egy rejtett, `cancelled` sor marad, hogy a heti rend ne hozza újra létre.
-- A `berlet.html` ára és szövege nem az adatbázisból jön, külön kell átírni.
+- Az elmaradó óra (`cancelled`) pirossal látszik a vendégeknek, foglalni nem lehet rá. Az oktató visszaállíthatja vagy leveheti az órarendről (`hidden`).
+- Heti óra törlésekor a jövőbeli órái is eltűnnek, kivéve, amelyikre van érvényes foglalás; ezeket az oktató egyenként jelöli elmaradónak.
+- Az áthelyezett óra eredeti helyén egy rejtett, `hidden` sor marad, hogy a heti rend ne hozza újra létre.
+- A `berlet.html` ára, szövege és érvényessége (és az `aszf.html` 4. pontja) nem az adatbázisból jön, külön kell átírni.
 
 ## QR-kódos bérlet
 
@@ -69,7 +71,7 @@ Próba az élő oldal módosítása nélkül: minden egy külön `proba` mappáb
 
 1. PHP 8.0 vagy újabb a Rackhoston.
 2. GitHubon a `foglalas-alapok` ág letöltése ZIP-ben, kicsomagolás.
-3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `2-emailek.sql`, `3-megjelenes.sql` és `4-fizetesi-mod.sql`.
+3. phpMyAdmin, Importálás: `foglalas/sql/schema.sql`, utána `foglalas/sql/seed.example.sql`, mindkettőt egyszer, végül `2-emailek.sql`, `3-megjelenes.sql`, `4-fizetesi-mod.sql` és `5-berlet-lejarat.sql`.
 4. A saját gépen `foglalas/config.example.php` másolása `foglalas/config.php` néven, és kitöltése. Ez a fájl nem kerülhet a repóba.
 5. FTP-vel a kicsomagolt tartalom feltöltése a weboldal mappáján belül egy új `proba` mappába.
 6. `/proba/foglalas/README.md` megnyitása: hibát kell adnia. Ha megjelenik a szöveg, a `.htaccess` nem működik.
@@ -98,5 +100,5 @@ Az órákat minden belépés pótolja; napi cron is megteheti: `php foglalas/bin
 
 ## Teszt
 
-Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` + `4-fizetesi-mod.sql` betöltése, majd
+Csak üres tesztadatbázison: `schema.sql` + `seed.example.sql` + `2-emailek.sql` + `3-megjelenes.sql` + `4-fizetesi-mod.sql` + `5-berlet-lejarat.sql` betöltése, majd
 `TEST_DSN='mysql:host=...;dbname=...;charset=utf8mb4' TEST_USER=... TEST_PASSWORD=... php foglalas/tests/run.php`

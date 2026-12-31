@@ -10,5 +10,6 @@ jsonEndpoint(fn () => array_map(fn (array $s) => [
     'durationMin' => (int) $s['duration_min'],
     'priceHuf'    => (int) $s['price_huf'],
     'freeSpots'   => (int) $s['free_seats'],
+    'cancelled'   => $s['status'] === 'cancelled',
 ], studio()->timetable()));
 purgeOldData(); // az órarendet naponta megnyitja valaki, így külön időzítés nem kell

@@ -132,13 +132,24 @@ $s->markBookingPaid((int) $gc['id']);
 check('létszám a listában', 3, $find($g)['taken']);
 check('férőhely nem mehet a foglaltak alá', 'capacity_low', code(fn () => $s->updateSession($g, $local('+6 days 10:00'), 60, 2, 2500)));
 $s->updateSession($g, $local('+6 days 11:00'), 60, 10, 3000);
-check('a régi idő helye foglalt marad, hogy ne jöjjön újra létre', 'cancelled', $scalar("SELECT status FROM class_sessions WHERE location_id = 1 AND starts_at = '" . (new DateTimeImmutable('+6 days 10:00', $tz))->format('Y-m-d H:i:s') . "'"));
+check('a régi idő helye foglalt marad, hogy ne jöjjön újra létre', 'hidden', $scalar("SELECT status FROM class_sessions WHERE location_id = 1 AND starts_at = '" . (new DateTimeImmutable('+6 days 10:00', $tz))->format('Y-m-d H:i:s') . "'"));
 check('visszatehető az eredeti időre', 'ok', code(fn () => $s->updateSession($g, $local('+6 days 10:00'), 60, 10, 3000)));
 $s->cancelSession($g);
 $s->cancelSession($g);
 check('elmaradt óra: bérlet egyszer visszajár', $own0, (int) $s->passInfo($own['token'])['balance']);
 check('elmaradt óra: fizetett foglalás visszatérítendő', 'refund_due', $scalar("SELECT payment_status FROM bookings WHERE id = {$gc['id']}"));
 check('elmaradt óra a vendégekkel látszik', 2, count($find($g)['bookings']));
+$public = fn (int $sid) => array_values(array_filter($s->timetable(), fn ($x) => (int) $x['id'] === $sid))[0]['status'] ?? null;
+check('elmaradó óra: a vendégek látják, de nem foglalhatnak', ['cancelled', 'closed'], [$public($g), code(fn () => $s->book($g, key16(), 'Z', 'z@example.com', 1))]);
+$empty = $s->addSession(1, $local('+6 days 15:00'), 60, 4, 2500)['id'];
+$s->cancelSession($empty);
+check('foglalás nélküli elmaradó óra is látszik mindkét helyen', ['cancelled', 'cancelled'], [$public($empty), $find($empty)['status']]);
+$s->changeCancelled($empty, 'open');
+check('mégis megtartva újra foglalható', ['open', 'ok'], [$public($empty), code(fn () => $s->book($empty, key16(), 'Z', 'z@example.com', 1))]);
+check('élő óra nem rejthető el', 'changed', code(fn () => $s->changeCancelled($empty, 'hidden')));
+$s->cancelSession($empty);
+$s->changeCancelled($empty, 'hidden');
+check('levéve az órarendről: a vendég nem látja, az oktató a foglalás miatt igen', [null, 'hidden'], [$public($empty), $find($empty)['status']]);
 $g2 = $s->addSession(1, $local('+6 days 12:00'), 60, 4, 2500)['id'];
 $x = $s->book($g2, key16(), 'P', 'p@example.com', 1, null, $own['token']);
 $s->cancelByInstructor((int) $x['id'], false);
@@ -207,6 +218,16 @@ check('a foglalt óra a régi időn maradt', 1, count(array_filter($openNow, fn 
 check('a többi átkerült', true, count(array_filter($openNow, fn ($r) => str_ends_with($r['starts_at'], '18:15:00'))) >= 6);
 $s->saveRule((int) $rule['id'], 0, 4, '18:15', 60, 12, 2500, false);
 check('szüneteltetve csak a foglalt óra marad', 1, count(array_filter($slots(), fn ($r) => $r['status'] === 'open')));
+// Heti óra törlése: az egyik órán élő, a másikon lemondott foglalás van
+$s->saveRule((int) $rule['id'], 0, 4, '19:00', 60, 12, 2500, true);
+$at19 = array_values(array_filter($slots(), fn ($r) => $r['status'] === 'open' && str_ends_with($r['starts_at'], '19:00:00')));
+$s->book((int) $at19[2]['id'], key16(), 'R', 'r@example.com', 1);
+$s->cancel($s->book((int) $at19[3]['id'], key16(), 'R', 'r@example.com', 1)['cancel_token']);
+check('heti óra törlése: csak az élő foglalású óra marad', [1, [$at19[2]['id']]], [$s->deleteRule((int) $rule['id'])['kept'],
+    array_column(array_filter($slots(), fn ($r) => $r['status'] === 'open' && str_ends_with($r['starts_at'], '19:00:00')), 'id')]);
+$s->generateSessions(8);
+check('a törölt heti óra nem jön létre újra', 1, count(array_filter($slots(), fn ($r) => $r['status'] === 'open' && str_ends_with($r['starts_at'], '19:00:00'))));
+check('kétszer nem törölhető', 'changed', code(fn () => $s->deleteRule((int) $rule['id'])));
 check('azonos nevű bérletfajta', 'duplicate', code(fn () => $s->savePassType(0, '1 alkalmas', 1, 2500, null, true)));
 check('0 alkalmas bérletfajta', 'bad_value', code(fn () => $s->savePassType(0, 'Üres', 0, 2500, null, true)));
 
@@ -250,7 +271,7 @@ check('fizetetlen bérletről nincs levél', 0, count($take()));
 $m->markPassPaid((int) $mp['id']);
 $m->markPassPaid((int) $mp['id']);
 $got = $take();
-check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve a helyszínen', 'nem jár le', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
+check('bérlet: egy levél a foglalási linkkel', [1, []], [count($got), $has($got[0], '10 alkalom', '25 000 Ft, fizetve a helyszínen', 'Érvényes: ' . $clockNow->setTimezone($tz)->modify('+1 year')->format('Y. '), 'megmaradt alkalmak elvesznek', "https://pelda.hu/proba/orarend.html#berlet={$mp['token']}")]);
 preg_match('#src="data:image/png;base64,([^"]+)"#', $got[0]['html'], $img);
 check('a levélben QR-kép van az oktatói oldal címével', base64_encode(Qr::png("https://pelda.hu/proba/oktato/?berlet={$mp['token']}")), $img[1] ?? '');
 // Fizetési mód: a választás még nem fizetés
@@ -267,7 +288,7 @@ check('a beolvasott foglalásnál is látszik', 'stripe', $m->bookingInfo($on['c
 $take();
 $op = $m->orderPass(2, 'Online Ottó', 'otto@example.com', null, 'card', true);
 $got = $take();
-check('weboldalon rendelt bérlet: egy levél, nincs kifizetve', [1, []], [count($got), $has($got[0], 'online fizetés, még nincs kifizetve')]);
+check('weboldalon rendelt bérlet: egy levél, nincs kifizetve', [1, []], [count($got), $has($got[0], 'online fizetés, még nincs kifizetve', 'a kifizetéstől számított 1 napig')]);
 check('rendelt bérlet: választott mód, még nem használható', ['card', null, 'pending', 0],
     [($i = $m->passInfo($op['token']))['method'], $i['paid_by'], $i['status'], (int) $i['balance']]);
 $m->markPassPaid((int) $op['id'], 'stripe', 'pi_2');

@@ -83,7 +83,7 @@ final class Letters
     {
         return $this->letter($p, "Bérletrendelés: {$p['credits']} alkalom",
             ['Köszönjük, megkaptuk a bérletrendelésedet! A bérletet fizetés után használhatod, erről külön emailt küldünk.'],
-            ['Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false)],
+            ['Bérlet' => $p['credits'] . ' alkalom', 'Fizetés' => self::payment($p, false), 'Érvényes' => self::validity($p['validity_days'])],
             [...($p['method'] === 'card' ? [] : ['A bérletet az órán tudod kifizetni. Mutasd meg ezt a QR-kódot, vagy mondd meg a nevedet.']),
                 'A rendeléskor kérted, hogy a bérletet fizetés után rögtön használhasd, és elfogadtad az ÁSZF-et: ' . $this->baseUrl . '/aszf.html',
                 'A rendeléstől 14 napon belül indoklás nélkül elállhatsz. Ilyenkor csak a már felhasznált alkalmak árát kell kifizetned, a többi visszajár. Ha minden alkalmat felhasználtál, már nem állhatsz el. Elállás a szerződéstől: ' . $this->baseUrl . '/elallas/'],
@@ -100,7 +100,8 @@ final class Letters
                 'Fizetés' => self::payment($p, true),
                 'Érvényes' => $p['valid_until'] ? self::day($p['valid_until']) . '-ig' : 'nem jár le',
             ],
-            ['Az órán mutasd meg a QR-kódot a telefonodon, és az oktató látja a bérletedet. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk.',
+            [...($p['valid_until'] ? ['Eddig a napig vehetsz részt órán a bérletből. A lejáratkor megmaradt alkalmak elvesznek.'] : []),
+                'Az órán mutasd meg a QR-kódot a telefonodon, és az oktató látja a bérletedet. Ha a kód nem jelenik meg, a neved alapján is megtaláljuk.',
                 'A gombbal megnyíló órarenden előre is foglalhatsz a bérletedből. Ilyenkor az alkalmat a foglaláskor vonjuk le, az órán már nem.',
                 'A QR-kód és a link csak a tiéd: őrizd meg ezt a levelet, és ne küldd tovább.'],
             ['Foglalás a bérletemmel', "{$this->baseUrl}/orarend.html#berlet={$p['token']}"],
@@ -168,6 +169,16 @@ final class Letters
             $paid => ', fizetve a helyszínen',
             $d['method'] === 'card' => ', online fizetés, még nincs kifizetve',
             default => ', a helyszínen készpénzben',
+        };
+    }
+
+    /** Egy még ki nem fizetett bérlet érvényessége. */
+    private static function validity(mixed $days): string
+    {
+        return match (true) {
+            $days === null => 'nem jár le',
+            $days % 365 === 0 => 'a kifizetéstől számított ' . $days / 365 . ' évig',
+            default => "a kifizetéstől számított $days napig",
         };
     }
 

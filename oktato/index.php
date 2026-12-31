@@ -27,7 +27,7 @@ const ERRORS = [
     'bad_value'    => 'Valamelyik mező hibás vagy üres.',
     'bad_time'     => 'Az időpontnak a jövőben kell lennie.',
     'bad_seats'    => 'Egyszerre ennyi fő nem vehető fel.',
-    'changed'      => 'Az egyenleg vagy a foglalás közben megváltozott, ezért most nem vontam le semmit. Nézd meg az új adatokat!',
+    'changed'      => 'Az egyenleg vagy a foglalás közben megváltozott, ezért most nem módosítottam semmit. Nézd meg az új adatokat!',
     'capacity_low' => 'Ennél már többen foglaltak erre az órára.',
     'mail_off'     => 'A levélküldés még nincs beállítva a config.php fájlban.',
     'closed'       => 'Ez az óra már elkezdődött vagy elmarad.',
@@ -106,7 +106,13 @@ function perform(string $action, int $id): string
             return 'Vendég felvéve.' . ($mail ? ' Emailben kap visszaigazolást.' : '');
         case 'session_cancel':
             $n = count($s->cancelSession($id));
-            return 'Az óra elmarad.' . ($n ? " $n foglalás törölve, minden visszajár. " . ($mail ? 'A vendégek emailt kapnak róla.' : 'Értesítsd a vendégeket!') : '');
+            return 'Az óra elmarad, az órarendben pirossal látszik.' . ($n ? " $n foglalás törölve, minden visszajár. " . ($mail ? 'A vendégek emailt kapnak róla.' : 'Értesítsd a vendégeket!') : '');
+        case 'session_restore':
+            $s->changeCancelled($id, 'open');
+            return 'Az óra mégis meglesz, újra lehet rá foglalni. A korábban törölt foglalások nem kerültek vissza, ezeknek a vendégeknek szólj!';
+        case 'session_hide':
+            $s->changeCancelled($id, 'hidden');
+            return 'Az óra lekerült az órarendről.';
         case 'session_save':
             $r = $s->updateSession($id, $text('starts_at'), ...$terms());
             return 'Óra módosítva.' . ($r['moved'] && $r['taken'] ? ' Az időpont változott, ' . ($mail ? 'a vendégek emailt kapnak róla.' : 'értesítsd a vendégeket!') : '');
@@ -117,6 +123,9 @@ function perform(string $action, int $id): string
             $r = $s->saveRule($id, $id ? 0 : $num('location'), $num('weekday'), substr($text('start_time'), 0, 5),
                 ...[...$terms(), isset($_POST['active'])]);
             return 'Heti óra mentve.' . ($r['kept'] ? " {$r['kept']} órát nem módosítottam, mert van rá foglalás vagy egyedi beállítása. Ezeket az Órák lapon egyenként tudod." : '');
+        case 'rule_delete':
+            $r = $s->deleteRule($id);
+            return 'Heti óra törölve.' . ($r['kept'] ? " {$r['kept']} órát meghagytam, mert van rá foglalás. Ha ezek is elmaradnak, az Órák lapon egyenként jelöld őket elmaradónak, és a vendégek értesítést kapnak." : '');
         case 'location_save':
             $s->saveLocation($id, $text('name'), $text('address'));
             return 'Helyszín mentve.';

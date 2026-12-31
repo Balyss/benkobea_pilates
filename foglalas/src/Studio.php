@@ -60,17 +60,17 @@ final class Studio
         return $created;
     }
 
-    /** A vendégeknek látszó közelgő órák a szabad helyek számával. Az oktatói lista nem ebből készül. */
+    /** A vendégeknek látszó közelgő órák a szabad helyek számával; az elmaradó is látszik. Az oktatói lista nem ebből készül. */
     public function timetable(): array
     {
         return $this->run(
-            "SELECT s.id, l.name AS location, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity,
+            "SELECT s.id, l.name AS location, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity, s.status,
                     GREATEST(0, CAST(s.capacity AS SIGNED) - COALESCE(SUM(b.seats), 0)) AS free_seats
              FROM class_sessions s
              JOIN locations l ON l.id = s.location_id
              LEFT JOIN bookings b ON b.session_id = s.id AND b.status = 'confirmed'
-             WHERE s.status = 'open' AND s.starts_at > ? AND s.starts_at < ?
-             GROUP BY s.id, l.name, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity
+             WHERE s.status <> 'hidden' AND s.starts_at > ? AND s.starts_at < ?
+             GROUP BY s.id, l.name, l.address, s.starts_at, s.duration_min, s.price_huf, s.capacity, s.status
              ORDER BY s.starts_at",
             [$this->sql($this->now()), $this->sql($this->now()->modify('midnight +' . (self::VISIBLE_DAYS + 1) . ' days'))]
         )->fetchAll();
@@ -208,7 +208,7 @@ final class Studio
         });
     }
 
-    /** Egy óra elmarad: minden foglalása lemondva, minden visszajár. */
+    /** Egy óra elmarad: minden foglalása lemondva, minden visszajár. Az órarendben „elmarad” jelzéssel látszik tovább. */
     public function cancelSession(int $sessionId): array
     {
         return $this->tx(function () use ($sessionId) {
@@ -223,6 +223,22 @@ final class Studio
                 $this->tellBooking('session_cancelled', (int) $b['id'], ['refunded' => true]);
             }
             return $released;
+        });
+    }
+
+    /** Elmaradó óra jövőbeli sora: 'open' = mégis megtartjuk (a törölt foglalások nem élednek újra), 'hidden' = az órarendről is lekerül. */
+    public function changeCancelled(int $sessionId, string $status): array
+    {
+        return $this->tx(function () use ($sessionId, $status) {
+            $s = $this->lockSession($sessionId);
+            if (!in_array($status, ['open', 'hidden'], true)) {
+                throw new RuleViolation('bad_value');
+            }
+            if ($s['status'] !== 'cancelled' || $s['starts_at'] <= $this->sql($this->now())) {
+                throw new RuleViolation('changed');
+            }
+            $this->run('UPDATE class_sessions SET status = ? WHERE id = ?', [$status, $sessionId]);
+            return [];
         });
     }
 
@@ -323,6 +339,35 @@ final class Studio
             }
             $this->generateSessions(8);
             return ['kept' => count($kept)];
+        });
+    }
+
+    /**
+     * Heti óra végleges törlése. A jövőbeli órái lekerülnek az órarendről, kivéve, amelyikre van
+     * érvényes foglalás: az megmarad (ezek száma: kept), és egyenként mondható le, hogy a vendég levelet kapjon.
+     */
+    public function deleteRule(int $id): array
+    {
+        return $this->tx(function () use ($id) {
+            $rule = $this->one('SELECT * FROM schedule_rules WHERE id = ? FOR UPDATE', [$id]) ?? throw new RuleViolation('changed');
+            $this->run('DELETE FROM schedule_rules WHERE id = ?', [$id]);
+            $kept = 0;
+            foreach ($this->run(
+                "SELECT id FROM class_sessions WHERE starts_at > ? AND location_id = ? AND WEEKDAY(starts_at) + 1 = ?
+                 AND TIME(starts_at) = ? AND status = 'open' ORDER BY id FOR UPDATE",
+                [$this->sql($this->now()), $rule['location_id'], $rule['weekday'], $rule['start_time']]
+            )->fetchAll() as $s) {
+                $bookings = $this->run('SELECT status FROM bookings WHERE session_id = ? FOR UPDATE', [$s['id']])->fetchAll(PDO::FETCH_COLUMN);
+                if (in_array('confirmed', $bookings, true)) {
+                    $kept++;
+                } elseif ($bookings) {
+                    // A lemondott foglalások miatt a sor nem törölhető, csak elrejthető.
+                    $this->run("UPDATE class_sessions SET status = 'hidden' WHERE id = ?", [$s['id']]);
+                } else {
+                    $this->run('DELETE FROM class_sessions WHERE id = ?', [$s['id']]);
+                }
+            }
+            return ['kept' => $kept];
         });
     }
 
@@ -456,12 +501,12 @@ final class Studio
         return $this->one('SELECT * FROM class_sessions WHERE id = ? FOR UPDATE', [$id]) ?? throw new RuleViolation('no_session');
     }
 
-    /** Elmaradtnak jelölt üres óra: megakadályozza, hogy a heti szabály újra létrehozza. */
+    /** Rejtett üres óra: megakadályozza, hogy a heti szabály újra létrehozza. A vendégek nem látják. */
     private function placeholder(array $session, string $startsAt): void
     {
         $this->run(
             "INSERT INTO class_sessions (location_id, starts_at, duration_min, capacity, price_huf, status)
-             VALUES (?, ?, ?, ?, ?, 'cancelled') ON DUPLICATE KEY UPDATE id = id",
+             VALUES (?, ?, ?, ?, ?, 'hidden') ON DUPLICATE KEY UPDATE id = id",
             [$session['location_id'], $startsAt, $session['duration_min'], $session['capacity'], $session['price_huf']]
         );
     }
@@ -470,7 +515,7 @@ final class Studio
     {
         $this->run(
             "DELETE s FROM class_sessions s LEFT JOIN bookings b ON b.session_id = s.id
-             WHERE s.location_id = ? AND s.starts_at = ? AND s.status = 'cancelled' AND b.id IS NULL",
+             WHERE s.location_id = ? AND s.starts_at = ? AND s.status <> 'open' AND b.id IS NULL",
             [$locationId, $startsAt]
         );
     }
@@ -558,7 +603,10 @@ final class Studio
             }
             if ($p['status'] === 'pending') {
                 $now = $this->now();
-                $until = $p['validity_days'] === null ? null : $now->modify("+{$p['validity_days']} days")->format('Y-m-d');
+                $days = (int) $p['validity_days'];
+                // 365 nap = 1 naptári év, így szökőévben sem lesz egy nappal rövidebb.
+                $until = $p['validity_days'] === null ? null
+                    : $now->modify($days % 365 === 0 ? '+' . $days / 365 . ' years' : "+$days days")->format('Y-m-d');
                 $this->run("UPDATE passes SET status = 'active', valid_until = ? WHERE id = ?", [$until, $passId]);
                 $this->ledger($passId, null, (int) $p['credits'], 'purchase');
                 $this->payment(null, $passId, (int) $p['price_huf'], $source, $providerRef);
@@ -707,7 +755,7 @@ final class Studio
     public function passInfo(string $token): array
     {
         $p = $this->one(
-            'SELECT p.id, p.customer_id, p.token, p.status, p.valid_until, p.credits, p.price_huf, c.name, c.email,
+            'SELECT p.id, p.customer_id, p.token, p.status, p.valid_until, p.validity_days, p.credits, p.price_huf, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
                     p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
              FROM passes p JOIN customers c ON c.id = p.customer_id WHERE p.token = ?',
@@ -818,8 +866,8 @@ final class Studio
     }
 
     /**
-     * Az oktatói lista: az elmúlt két hét és a jövő órái a vendégekkel. Az elmaradt óra
-     * csak akkor látszik, ha volt rajta foglalás (őket értesíteni kell).
+     * Az oktatói lista: az elmúlt két hét és a jövő órái a vendégekkel. Az órarendről levett (hidden)
+     * óra csak akkor látszik, ha volt rajta foglalás.
      */
     public function sessionList(): array
     {
@@ -828,7 +876,7 @@ final class Studio
         foreach ($this->run(
             "SELECT s.*, l.name AS location, s.starts_at <= ? AS past
              FROM class_sessions s JOIN locations l ON l.id = s.location_id
-             WHERE s.starts_at > ? AND (s.status = 'open' OR EXISTS (SELECT 1 FROM bookings b WHERE b.session_id = s.id))
+             WHERE s.starts_at > ? AND (s.status <> 'hidden' OR EXISTS (SELECT 1 FROM bookings b WHERE b.session_id = s.id))
              ORDER BY s.starts_at, l.name",
             [$this->sql($this->now()), $since]
         ) as $s) {
@@ -838,7 +886,7 @@ final class Studio
             "SELECT b.*, (SELECT source FROM payments WHERE booking_id = b.id) AS paid_by, c.email FROM bookings b
              JOIN customers c ON c.id = b.customer_id
              JOIN class_sessions s ON s.id = b.session_id
-             WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due' OR s.status = 'cancelled')
+             WHERE s.starts_at > ? AND (b.status = 'confirmed' OR b.payment_status = 'refund_due' OR s.status <> 'open')
              ORDER BY b.status, b.name",
             [$since]
         ) as $b) {
@@ -864,13 +912,14 @@ final class Studio
     public function passList(): array
     {
         return $this->run(
-            'SELECT p.id, p.token, p.status, p.valid_until, p.credits, p.price_huf, t.name AS type, c.name, c.email,
+            'SELECT p.id, p.token, p.status, p.valid_until, p.valid_until < ? AS expired, p.credits, p.price_huf, t.name AS type, c.name, c.email,
                     (SELECT COALESCE(SUM(delta), 0) FROM pass_ledger WHERE pass_id = p.id) AS balance,
                     p.method, (SELECT source FROM payments WHERE pass_id = p.id) AS paid_by
              FROM passes p
              JOIN customers c ON c.id = p.customer_id
              JOIN pass_types t ON t.id = p.pass_type_id
-             ORDER BY p.id DESC'
+             ORDER BY p.id DESC',
+            [$this->now()->format('Y-m-d')]
         )->fetchAll();
     }
 
