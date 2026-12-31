@@ -94,8 +94,23 @@ function passPanel(array $p): void
         . '<input type="hidden" name="expected" value="' . $balance . '">'
         . ($target ? '<input type="hidden" name="target" value="' . h($target) . '">' : '');
     $covered = false;
+    // Az előre foglalt alkalmat a foglaláskor vontuk le, ezért üres bérlettel is lehet érvényes mai foglalása.
+    $paid = array_filter($p['bookings'], fn ($b) => $b['payment_status'] === 'paid');
+    $waiting = array_filter($paid, fn ($b) => $b['arrived_at'] === null);
+    $why = match (true) {
+        $p['status'] !== 'active' => 'nincs kifizetve',
+        $p['expired'] => 'lejárt',
+        default => 'elfogyott',
+    };
+    [$class, $verdict] = match (true) {
+        $waiting !== [] => ['good', '✓ Érvényes foglalása van mára'],
+        $paid !== [] => ['used', '✓ Már beolvasva, megjött'],
+        $usable => ['good', '✓ Érvényes bérlet'],
+        default => ['bad', "✗ Nem érvényes: $why"],
+    };
     ?>
     <section class="card pass">
+      <p class="verdict <?= $class ?>"><?= $verdict ?></p>
       <h2><?= h($p['name']) ?></h2>
       <p class="balance<?= $usable ? '' : ' full' ?>"><?= $p['status'] === 'active' ? $balance . ' alkalom' : 'Nincs fizetve' ?></p>
       <p<?= $p['expired'] ? ' class="full"' : '' ?>><?= $p['valid_until'] ? ($p['expired'] ? 'Lejárt: ' : 'Érvényes eddig: ') . h(day($p['valid_until'])) : 'Nem jár le' ?></p>
@@ -124,7 +139,7 @@ function passPanel(array $p): void
       <?php if ($p['bookings']): ?></details><?php endif ?>
     <?php elseif ($p['status'] !== 'active'): ?>
       <?= form('pass_paid', (int) $p['id']) ?><button>Helyben kifizette: <?= ft($p['price_huf']) ?></button></form>
-    <?php else: ?><p>Erről a bérletről nem lehet levonni.</p><?php endif ?>
+    <?php else: ?><p class="full"><?= $paid ? 'A mai foglalásán kívül erről a bérletről' : 'Erről a bérletről' ?> már nem lehet levonni, mert <?= $why ?>.</p><?php endif ?>
     </section>
     <?php
 }

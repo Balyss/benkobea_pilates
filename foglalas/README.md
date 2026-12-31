@@ -34,6 +34,7 @@ Első változat. **A `main` ágra kerülő kód azonnal élesedik** (FTP Deploy)
 
 - A bérlet levelében lévő QR-kód az `/oktato/?berlet=KÓD` címet tartalmazza. Az oktató a telefonja kamerájával olvassa be, és a belépés után a név, az egyenleg és az érvényesség látszik. A megnyitás semmit nem von le, csak a Levonás gomb.
 - Ha a vendég aznap a bérletéből foglalt, az oldal kiírja, hogy az alkalom már le van vonva. Ha helyszíni fizetéssel foglalt, a gomb azt a foglalást fizeti ki a bérletből. Foglalás nélkül a kiválasztott mai órára veszi fel, betelt órára is.
+- A lap tetején színes jelzés mutatja, érvényes-e a bérlet. Az elfogyott, lejárt vagy kifizetetlen bérlet piros, és nem lehet róla levonni. Ha viszont a vendégnek van mai, kifizetett foglalása, az üres bérlet is zöld, mert az alkalmat a foglaláskor már levontuk.
 - Az űrlap elküldi a képernyőn látott egyenleget. Ha közben megváltozott, nem von le, így a dupla koppintás sem von le kétszer.
 - Tévedés javítása: az Órák lapon a foglalás törlése (az alkalom visszajár), óra nélküli levonásnál a Bérletek lapon a bérlet módosítása.
 - Belépéskor választható, hogy az eszköz 30 napig belépve maradjon. Az `admin_password` cseréje minden eszközt kiléptet.
