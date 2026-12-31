@@ -41,3 +41,29 @@ jobs:
             **/.git*/**
             **/node_modules/**
             README.md
+
+      - name: Ellenőrzés feltöltés után
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+          # Csak a fájlnevek kellenek; a config.php tartalma sosem töltődik le.
+          printf 'user = "%s:%s"\n' "$(esc "$FTP_USERNAME")" "$(esc "$FTP_PASSWORD")" |
+            curl -sS --fail --max-time 60 --retry 2 -K - --list-only "ftp://$FTP_SERVER/%2F" > "$RUNNER_TEMP/lista"
+          if tr -d '\r' < "$RUNNER_TEMP/lista" | grep -qx 'config.php'; then
+            echo "::warning::Fölösleges config.php van az index.html mellett, törölhető."
+          else
+            echo "nincs fölösleges config.php az index.html mellett"
+          fi
+          oldal=https://enidombeaval.hu
+          kod() { curl -sSL -o "$RUNNER_TEMP/valasz" -w '%{http_code}' --max-time 60 "$oldal/$1?v=$GITHUB_RUN_ID"; }
+          for f in index.html script.js orarend.html berlet.html; do
+            k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; cmp "$RUNNER_TEMP/valasz" "$f"
+          done
+          for f in oktato/ elallas/; do k=$(kod "$f"); echo "$f: $k"; test "$k" = 200; done
+          k=$(kod foglalas/README.md); echo "foglalas/README.md: $k (403 a jó)"; test "$k" = 403
+          k=$(kod api/orarend.php); echo "api/orarend.php: $k"; test "$k" = 200
+          echo "órák száma: $(jq length "$RUNNER_TEMP/valasz")"
