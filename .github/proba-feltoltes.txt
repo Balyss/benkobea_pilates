@@ -7,3 +7,4 @@
 2026-12-30 7: egyéni vállalkozói nyilvántartási szám az ÁSZF-ben
 2026-12-30 8: választható szerződés az elállási oldalon
 2026-12-30 9: mindenhol az info@enidombeaval.hu cím
+2026-12-31 10: egyéves bérletlejárat, elmaradó órák pirossal, heti óra törlése
